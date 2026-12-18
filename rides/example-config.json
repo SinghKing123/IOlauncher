@@ -1,0 +1,11 @@
+{
+  "title": "My Ride",
+  "video": "video.mp4",
+  "motion": "motion.csv",
+  "icon": "icon.png",
+  "mirror": true,
+  "crop_bottom": 0.0,
+  "cockpit": false,
+  "motion_comp": 0.30,
+  "screen": { "radius": 18, "phiStart": 160, "phiLength": 220, "thetaStart": 28, "thetaLength": 124 }
+}
