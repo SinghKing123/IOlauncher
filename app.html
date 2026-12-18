@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOlauncher</title>
+<link rel="icon" href="iolauncher.png">
+<style>
+  :root {
+    --bg: #000000;
+    --side: rgba(28, 28, 30, 0.72);
+    --card: #1c1c1e;
+    --card2: #2c2c2e;
+    --well: #111113;
+    --line: rgba(255, 255, 255, 0.08);
+    --fg: #f5f5f7;
+    --mute: #98989d;
+    --faint: #636366;
+    --blue: #0a84ff;
+    --green: #30d158;
+    --red: #ff453a;
+    --orange: #ff9f0a;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.4 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; user-select: none; overflow: hidden;
+  }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  select { font: inherit; }
+
+  /* ---------- layout ---------- */
+  .app { display: grid; grid-template-columns: 220px 1fr; height: 100vh; }
+  aside {
+    background: var(--side); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; padding: 22px 12px 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 22px; font-weight: 700; font-size: 17px; letter-spacing: -0.2px; }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  nav button {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; margin-bottom: 2px;
+    background: none; border-radius: 9px; color: var(--mute); font-weight: 500; text-align: left;
+  }
+  nav button svg { width: 18px; height: 18px; flex: none; }
+  nav button:hover { background: rgba(255,255,255,0.05); color: var(--fg); }
+  nav button.on { background: rgba(255,255,255,0.09); color: var(--fg); }
+  nav button.on svg { color: var(--blue); }
+  .side-foot { margin-top: auto; padding: 0 6px; }
+  .pill { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mute); padding: 8px 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.good { background: var(--green); } .dot.bad { background: var(--red); }
+  .stop {
+    width: 100%; margin-top: 8px; padding: 12px; border-radius: 12px; background: var(--red);
+    font-weight: 700; letter-spacing: 0.4px; color: #fff;
+  }
+  .stop:hover { filter: brightness(1.1); }
+  .stop small { display: block; font-weight: 500; opacity: 0.8; font-size: 11px; letter-spacing: 0; }
+
+  main { overflow-y: auto; padding: 34px 40px 120px; }
+  .page { display: none; max-width: 1180px; }
+  .page.on { display: block; }
+  h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.6px; margin: 0 0 4px; }
+  .sub { color: var(--mute); font-size: 15px; margin: 0 0 26px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: 0.6px; margin: 30px 0 10px; }
+
+  /* ---------- controls ---------- */
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 15px; border-radius: 980px;
+    background: var(--card2); font-weight: 500; white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(1.18); }
+  .btn.blue { background: var(--blue); color: #fff; }
+  .btn.red { background: var(--red); color: #fff; }
+  .btn.big { padding: 11px 22px; font-size: 15px; font-weight: 600; }
+  .btn.on { background: var(--green); color: #000; }
+  .btn.link { background: none; color: var(--blue); padding: 6px 8px; }
+  .btn.link:hover { text-decoration: underline; filter: none; }
+  .btn:disabled { opacity: 0.35; cursor: default; filter: none; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card { background: var(--card); border-radius: var(--r); padding: 18px 20px; }
+  .seg { display: inline-flex; background: var(--card2); border-radius: 9px; padding: 2px; }
+  .seg button { background: none; padding: 6px 16px; border-radius: 7px; color: var(--mute); font-weight: 500; }
+  .seg button.on { background: #636366; color: #fff; }
+  .select {
+    appearance: none; background: var(--card2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2398989d' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center;
+    color: var(--fg); border: 0; border-radius: 9px; padding: 8px 34px 8px 12px; min-width: 260px;
+  }
+  .status {
+    display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px;
+    background: var(--card); font-size: 14px; margin: 14px 0 0; min-height: 46px;
+  }
+  .status .dot { background: var(--faint); }
+  .status.good .dot { background: var(--green); } .status.bad .dot { background: var(--red); }
+  .status.wait .dot { background: var(--orange); }
+  .status.live .dot { background: var(--red); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+
+  /* ---------- rides ---------- */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 26px 20px; }
+  .ride { cursor: pointer; }
+  .poster {
+    aspect-ratio: 2 / 3; border-radius: 12px; background: var(--card) center / cover no-repeat;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55); transition: transform .18s ease, box-shadow .18s ease;
+    outline: 3px solid transparent; outline-offset: 3px;
+  }
+  .ride:hover .poster { transform: translateY(-4px) scale(1.02); }
+  .ride.sel .poster { outline-color: var(--blue); }
+  .ride .t { margin-top: 10px; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ride.add .poster {
+    display: grid; place-items: center; background: none; border: 1.5px dashed #3a3a3c; box-shadow: none;
+    color: var(--mute); font-size: 40px; font-weight: 200;
+  }
+  .ride.add .t { color: var(--mute); }
+  .dock {
+    position: fixed; left: 220px; right: 0; bottom: 0; padding: 14px 40px;
+    background: rgba(18,18,20,0.82); backdrop-filter: saturate(180%) blur(20px);
+    border-top: 1px solid var(--line); display: none; align-items: center; gap: 14px;
+  }
+  .dock.on { display: flex; }
+  .dock .now { flex: 1; min-width: 0; }
+  .dock .now b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dock .now span { color: var(--mute); font-size: 13px; display: flex; align-items: center; gap: 7px; }
+  .vrset {
+    position: fixed; left: 236px; right: 16px; bottom: 82px; display: none; padding: 18px 22px;
+    background: rgba(28,28,30,0.92); backdrop-filter: saturate(180%) blur(20px); border-radius: 16px;
+    border: 1px solid var(--line); box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+  }
+  .vrset.on { display: block; }
+  .vrset .grid3 { display: grid; grid-template-columns: repeat(3, auto); gap: 10px 26px; justify-content: start; margin-top: 14px; }
+  .vrset .lab { color: var(--mute); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .vrset .btn { padding: 7px 13px; }
+
+  /* ---------- record ---------- */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tile { background: var(--card); border-radius: var(--r); padding: 14px 16px; cursor: pointer; outline: 2px solid transparent; transition: outline-color .15s; }
+  .tile.on { outline-color: var(--green); background: #16251b; }
+  .tile .nm { font-weight: 700; font-size: 16px; text-transform: capitalize; }
+  .tile .hn { color: var(--mute); font-size: 12px; }
+  .tile .stk { font-size: 12px; margin: 8px 0 6px; color: var(--mute); }
+  .tile .stk.unset { color: var(--orange); }
+  .meter { height: 6px; background: var(--well); border-radius: 3px; position: relative; overflow: hidden; }
+  .meter i { position: absolute; top: 0; bottom: 0; background: var(--blue); border-radius: 3px; }
+  .meter:after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #48484a; }
+  .tile.on .meter i { background: var(--green); }
+  .tile .ctl { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+  .tile .ctl .btn { padding: 4px 11px; font-size: 12px; }
+  .tile .ctl .sc { font-size: 12px; color: var(--mute); width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+  .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .chip { background: var(--card); border-radius: 11px; padding: 10px 12px; }
+  .chip b { display: block; text-transform: capitalize; font-size: 13px; }
+  .chip span { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .chip.has span { color: var(--green); }
+  .chip button { display: block; background: none; color: var(--blue); font-size: 12px; padding: 4px 0 0; }
+  .chip:not(.has) button { visibility: hidden; }
+  .check { display: inline-flex; align-items: center; gap: 8px; color: var(--mute); cursor: pointer; }
+  .check input { accent-color: var(--blue); width: 16px; height: 16px; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+  /* ---------- rig capture ---------- */
+  .tips { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; color: #d1d1d6; }
+  .tips li { display: flex; gap: 10px; } .tips li:before { content: "•"; color: var(--blue); }
+  .caps .c { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .caps .c:last-child { border: 0; }
+  .caps .c span { color: var(--mute); margin-left: auto; font-size: 13px; }
+
+  /* ---------- live test ---------- */
+  .live { display: grid; grid-template-columns: 1fr 320px; gap: 20px; align-items: start; }
+  .sl { display: grid; grid-template-columns: 96px 1fr 52px 84px; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .sl:last-child { border: 0; }
+  .sl b { text-transform: capitalize; font-weight: 600; }
+  .sl output { font-variant-numeric: tabular-nums; color: var(--mute); text-align: right; font-size: 13px; }
+  .sl .btn { padding: 5px 0; justify-content: center; font-size: 12px; }
+  input[type=range] { -webkit-appearance: none; width: 100%; background: none; height: 22px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #3a3a3c; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; margin-top: -9px; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  canvas { display: block; width: 100%; border-radius: var(--r); background: var(--well); }
+  .note { color: var(--faint); font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><img src="iolauncher.png" alt="">IOlauncher</div>
+    <nav>
+      <button data-p="rides" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>Rides</button>
+      <button data-p="record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>Ride &amp; Record</button>
+      <button data-p="rigcap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17l8-10 8 10"/><path d="M2 20h20"/><circle cx="12" cy="7" r="2" fill="currentColor"/></svg>Rig Capture</button>
+      <button data-p="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Live Test</button>
+    </nav>
+    <div class="side-foot">
+      <div class="pill"><span class="dot" id="jsdot"></span><span id="jsname">No controller</span></div>
+      <button class="stop" onclick="api('estop')">STOP<small>or press Esc</small></button>
+    </div>
+  </aside>
+
+  <main>
+    <!-- RIDES -->
+    <section class="page on" id="p-rides">
+      <h1>Rides</h1>
+      <p class="sub">Click a ride, put the headset on, then press START.</p>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <!-- RIDE & RECORD -->
+    <section class="page" id="p-record">
+      <h1>Ride &amp; Record</h1>
+      <p class="sub">Make a ride's motion yourself, one pass at a time. While you record, only your stick moves the rig.</p>
+      <div class="row"><select class="select" id="recRide" onchange="api('rec.ride',{key:this.value})"></select></div>
+
+      <h2>1 &nbsp;What this pass controls</h2>
+      <div class="tiles" id="tiles"></div>
+
+      <h2>2 &nbsp;Ride it</h2>
+      <div class="row">
+        <button class="btn red big" id="recBtn" onclick="api('rec.record')">Record this pass</button>
+        <button class="btn blue big" onclick="api('rec.start')">START</button>
+        <button class="btn" id="recDisp" onclick="api('rec.display')"></button>
+        <label class="check"><input type="checkbox" id="feel" onchange="api('rec.feel',{on:this.checked?1:0})">Also feel my earlier passes</label>
+      </div>
+      <div class="status" id="recStatus"><span class="dot"></span><span></span></div>
+      <div class="row" id="afterPass" style="margin-top:10px; display:none">
+        <button class="btn" onclick="api('rec.undo_pass')">Undo that pass</button>
+        <button class="btn" onclick="api('rec.redo')">Record it again</button>
+      </div>
+
+      <h2>3 &nbsp;Your motion so far</h2>
+      <div class="chips" id="chips"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn link" onclick="if(confirm('Empty ALL axes of your motion for this ride?')) api('rec.start_over')">Start over</button>
+      </div>
+
+      <h2>4 &nbsp;Send it to the ride</h2>
+      <div class="row">
+        <button class="btn blue big" onclick="if(confirm('Replace this ride\'s motion with your motion?\n\nThe old motion is backed up.')) api('rec.send')">Send to ride</button>
+        <button class="btn big" onclick="go('rides'); api('rec.try')">Try the ride</button>
+        <button class="btn link" onclick="api('rec.undo_send')">Undo send</button>
+      </div>
+    </section>
+
+    <!-- RIG CAPTURE -->
+    <section class="page" id="p-rigcap">
+      <h1>Rig Capture</h1>
+      <p class="sub">Ride once with a controller taped to the rig. After that the ride keeps the VR world locked to you using the rig's real movement.</p>
+      <div class="split">
+        <div class="card">
+          <ul class="tips">
+            <li>Tape it to a solid part of the moving rig, never on you.</li>
+            <li>It must not wobble. Any wobble gets recorded.</li>
+            <li>Wake it up first (press a button), fresh batteries.</li>
+            <li>Rig level and still, look straight ahead when you press START.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div class="row" style="margin-bottom:14px"><select class="select" id="capRide" onchange="api('cap.ride',{key:this.value})"></select></div>
+          <div class="row">
+            <span style="color:var(--mute)">Taped controller</span>
+            <div class="seg" id="hand"><button data-h="left">Left</button><button data-h="right">Right</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:18px">
+        <button class="btn red big" onclick="api('cap.arm')">Start capture run</button>
+        <button class="btn blue big" onclick="api('cap.start')">START</button>
+        <button class="btn big" onclick="api('cap.stop')">Stop &amp; save</button>
+      </div>
+      <div class="status" id="capStatus"><span class="dot"></span><span></span></div>
+      <h2>Saved captures</h2>
+      <div class="card caps" id="caps"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn link" onclick="if(confirm('Delete the saved capture for this ride?')) api('cap.delete')">Delete capture for this ride</button>
+      </div>
+    </section>
+
+    <!-- LIVE TEST -->
+    <section class="page" id="p-live">
+      <h1>Live Test</h1>
+      <p class="sub">Move the rig in real time. Make sure SRS is running and the rig is clear.</p>
+      <div class="live">
+        <div class="card" id="sliders"></div>
+        <div>
+          <canvas id="rig3d" width="640" height="640"></canvas>
+          <div class="row" style="margin-top:14px">
+            <button class="btn big" id="liveBtn" onclick="api('live.toggle')">Send live: Off</button>
+            <button class="btn big" onclick="centerAll()">Centre all</button>
+            <button class="btn big" id="stickBtn" onclick="api('live.stick').then(function(s){if(s&&s.error)alert(s.error);})">Use controller: Off</button>
+          </div>
+          <p class="note" id="stickNote" style="display:none">Controller is moving the rig. Sticks work the same as in Ride &amp; Record (<span id="stickRide"></span>). Nothing is recorded.</p>
+          <p class="note">Sweep moves one axis back and forth through its full range. If an axis still doesn't move, that effect is off in SRS.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="dock" id="dock">
+  <div class="now"><b id="nowTitle"></b><span><i class="dot" id="nowDot"></i><span id="nowMsg"></span></span></div>
+  <button class="btn" id="sndBtn" onclick="api('sound')"></button>
+  <button class="btn" id="hsBtn" onclick="api('headset')"></button>
+  <button class="btn" onclick="api('mirror')">Show on PC</button>
+  <button class="btn" onclick="api('projector')">Projector</button>
+  <button class="btn" id="testBtn" onclick="api('test')">Test motion</button>
+  <button class="btn" onclick="$('vrset').classList.toggle('on')">VR setup</button>
+  <button class="btn blue big" onclick="api('start')">START</button>
+</div>
+
+<div class="vrset" id="vrset">
+  <div class="row" style="justify-content:space-between">
+    <div><b style="font-size:16px">VR setup</b> &nbsp;<span id="calState"></span></div>
+    <button class="btn link" onclick="$('vrset').classList.remove('on')">Done</button>
+  </div>
+  <p style="color:var(--mute); margin:6px 0 0">Do this once. Headset on, sit in the seat, look straight ahead, then press Set forward. It is saved and used for every rider.</p>
+  <div class="row" style="margin-top:12px">
+    <button class="btn blue big" onclick="api('recenter')">Set forward now</button>
+    <button class="btn link" onclick="if(confirm('Forget the saved VR setup? Every ride will auto-centre again.')) api('calib.clear')">Clear</button>
+  </div>
+  <div class="grid3" id="calTune">
+    <div><div class="lab">Turn view</div><div class="row">
+      <button class="btn" onclick="nud('yaw',5)">◀◀</button><button class="btn" onclick="nud('yaw',1)">◀</button>
+      <button class="btn" onclick="nud('yaw',-1)">▶</button><button class="btn" onclick="nud('yaw',-5)">▶▶</button></div></div>
+    <div><div class="lab">Eye height</div><div class="row">
+      <button class="btn" onclick="nud('height',-0.02)">Lower</button><button class="btn" onclick="nud('height',0.02)">Higher</button></div></div>
+    <div><div class="lab">Seat position</div><div class="row">
+      <button class="btn" onclick="nud('fwd',-0.05)">Back</button><button class="btn" onclick="nud('fwd',0.05)">Forward</button></div></div>
+  </div>
+</div>
+
+<script>
+function nud(w, d) { api('calib.nudge', {what: w, d: d}); }
+var S = null, page = 'rides', dragging = null;
+var LIVE_AXES = ['surge', 'sway', 'heave', 'roll', 'pitch', 'yaw', 'traction'];
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+function api(name, q) {
+  var qs = q ? '?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&') : '';
+  return fetch('/api/' + name + qs, {cache: 'no-store'}).then(function (r) { return r.json(); })
+    .then(function (s) { if (s && !s.error) render(s); else if (s && s.error) console.warn(s.error); return s; })
+    .catch(function () {});
+}
+
+function go(p) {
+  page = p;
+  document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); });
+  document.querySelectorAll('.page').forEach(function (s) { s.classList.toggle('on', s.id === 'p-' + p); });
+  if (S) render(S);
+}
+document.querySelectorAll('nav button').forEach(function (b) { b.onclick = function () { go(b.dataset.p); }; });
+
+function setStatus(el, text, kind) {
+  el.className = 'status' + (kind ? ' ' + kind : '');
+  el.lastElementChild.textContent = text;
+}
+
+function rideOptions(sel, cur) {
+  var html = S.rides.map(function (r) { return '<option value="' + esc(r.key) + '"' + (r.key === cur ? ' selected' : '') + '>' + esc(r.title) + '</option>'; }).join('');
+  if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; }
+  if (cur && sel.value !== cur) sel.value = cur;
+}
+
+// ---------- render ----------
+var gridKey = '';
+function render(s) {
+  S = s;
+  $('jsdot').className = 'dot ' + (s.js ? 'good' : 'bad');
+  $('jsname').textContent = s.js || 'No controller';
+
+  // rides
+  var gk = JSON.stringify(s.rides) + s.selected;
+  if (gk !== gridKey) {
+    gridKey = gk;
+    $('grid').innerHTML = s.rides.map(function (r) {
+      return '<div class="ride' + (r.key === s.selected ? ' sel' : '') + '" data-k="' + esc(r.key) + '">' +
+             '<div class="poster" style="background-image:url(\'' + esc(r.cover) + '\')"></div><div class="t">' + esc(r.title) + '</div></div>';
+    }).join('') + '<div class="ride add" id="addRide"><div class="poster">+</div><div class="t">Import a video</div></div>';
+    document.querySelectorAll('.ride[data-k]').forEach(function (el) {
+      el.onclick = function () { api('select', {key: el.dataset.k}); };
+      el.ondblclick = function () { api('select', {key: el.dataset.k, start: 1}); };
+    });
+    $('addRide').onclick = addRide;
+  }
+  $('dock').classList.toggle('on', page === 'rides' && !!s.selected);
+  $('nowTitle').textContent = s.selTitle || '';
+  $('nowMsg').textContent = s.rideStatus;
+  $('nowDot').className = 'dot ' + (s.rideKind === 'good' ? 'good' : s.rideKind === 'bad' ? 'bad' : '');
+  $('sndBtn').textContent = 'Sound: ' + s.sound;
+  $('hsBtn').textContent = 'Headset: ' + (s.headset === 'quest' ? 'Quest' : 'Rift');
+  $('testBtn').textContent = s.test ? 'Stop test' : 'Test motion';
+  $('calState').textContent = s.calib ? 'Saved' : 'Not set yet (rides auto-centre)';
+  $('calState').style.color = s.calib ? 'var(--green)' : 'var(--orange)';
+  $('calTune').style.opacity = s.calib ? 1 : 0.35; $('calTune').style.pointerEvents = s.calib ? '' : 'none';
+  if (page !== 'rides') $('vrset').classList.remove('on');
+  $('testBtn').classList.toggle('on', s.test);
+
+  // record
+  var R = s.record;
+  rideOptions($('recRide'), R.ride);
+  if (!$('tiles').children.length) {          // built once, then updated in place (keeps clicks working)
+    $('tiles').innerHTML = R.tiles.map(function (t) {
+      return '<div class="tile" data-d="' + t.d + '">' +
+        '<div class="nm">' + t.d + '</div><div class="hn">' + t.hint + '</div>' +
+        '<div class="stk"></div><div class="meter"><i></i></div>' +
+        '<div class="ctl"><button class="btn" data-a="listen">Set stick</button><button class="btn" data-a="flip">Flip</button>' +
+        '<span style="flex:1"></span><button class="btn" data-a="minus">−</button><span class="sc"></span><button class="btn" data-a="plus">+</button></div></div>';
+    }).join('');
+  }
+  R.tiles.forEach(function (t) {
+    var el = $('tiles').querySelector('[data-d="' + t.d + '"]');
+    var v = Math.max(-1, Math.min(1, t.v || 0)), bar = el.querySelector('.meter i'), st = el.querySelector('.stk');
+    el.classList.toggle('on', t.on);
+    bar.style.left = (50 + Math.min(0, v) * 50) + '%'; bar.style.width = (Math.abs(v) * 50) + '%';
+    st.textContent = t.listening ? 'Move the stick now...' : (t.axis == null ? 'Stick not set' : 'Stick axis ' + t.axis + (t.invert ? ' (flipped)' : ''));
+    st.classList.toggle('unset', t.axis == null && !t.listening);
+    el.querySelector('.sc').textContent = '×' + t.scale.toFixed(1);
+  });
+  $('recBtn').textContent = (R.state === 'armed' || R.state === 'live') ? 'Stop' : 'Record this pass';
+  $('feel').checked = R.feel;
+  $('recDisp').textContent = 'Watch on: ' + (R.display === 'projector' ? 'Projector' : 'Headset');
+  setStatus($('recStatus'), R.status, R.kind);
+  $('afterPass').style.display = R.state === 'saved' ? 'flex' : 'none';
+  var chipHtml = ['roll', 'pitch', 'heave', 'surge', 'sway', 'yaw'].map(function (d) {
+    var has = R.draft[d];
+    return '<div class="chip' + (has ? ' has' : '') + '"><b>' + d + '</b><span>' + (has || 'empty') + '</span>' +
+           '<button onclick="api(\'rec.clear\',{d:\'' + d + '\'})">Clear</button></div>';
+  }).join('');
+  if ($('chips').dataset.h !== chipHtml) { $('chips').innerHTML = chipHtml; $('chips').dataset.h = chipHtml; }
+
+  // rig capture
+  var C = s.rigcap;
+  rideOptions($('capRide'), C.ride);
+  document.querySelectorAll('#hand button').forEach(function (b) { b.classList.toggle('on', b.dataset.h === C.hand); });
+  setStatus($('capStatus'), C.status, C.kind);
+  var capHtml = C.captures.length ? C.captures.map(function (c) {
+    return '<div class="c"><i class="dot ' + (c.ok ? 'good' : 'bad') + '"></i><b>' + esc(c.title) + '</b><span>' + esc(c.why) + '</span></div>';
+  }).join('') : '<div style="color:var(--mute)">No captures yet.</div>';
+  if ($('caps').dataset.h !== capHtml) { $('caps').innerHTML = capHtml; $('caps').dataset.h = capHtml; }
+
+  // live
+  var L = s.live;
+  $('liveBtn').textContent = 'Send live: ' + (L.on ? 'On' : 'Off');
+  $('liveBtn').classList.toggle('on', L.on);
+  $('stickBtn').textContent = 'Use controller: ' + (L.stick ? 'On' : 'Off');
+  $('stickBtn').classList.toggle('on', !!L.stick);
+  $('stickNote').style.display = L.stick ? '' : 'none';
+  $('stickRide').textContent = 'setup from ' + (s.record && s.record.ride || '');
+  LIVE_AXES.forEach(function (d) {
+    var r = $('sl-' + d);
+    if (dragging !== d) r.value = Math.round(L.vals[d]);
+    $('o-' + d).textContent = Math.round(L.vals[d]) + '%';
+    var b = $('sw-' + d); b.textContent = L.sweep === d ? 'Sweeping' : 'Sweep'; b.classList.toggle('on', L.sweep === d);
+  });
+}
+
+// record tile clicks (delegated, since tiles re-render)
+$('tiles').addEventListener('click', function (e) {
+  var tile = e.target.closest('.tile'); if (!tile) return;
+  var d = tile.dataset.d, b = e.target.closest('button');
+  if (!b) return api('rec.toggle', {d: d});
+  var a = b.dataset.a;
+  if (a === 'listen') api('rec.listen', {d: d});
+  else if (a === 'flip') api('rec.flip', {d: d});
+  else if (a === 'minus') api('rec.strength', {d: d, delta: -0.1});
+  else if (a === 'plus') api('rec.strength', {d: d, delta: 0.1});
+});
+document.querySelectorAll('#hand button').forEach(function (b) { b.onclick = function () { api('cap.hand', {h: b.dataset.h}); }; });
+
+function addRide() {
+  api('pickvideo').then(function (s) {
+    var p = s && s.result && s.result.path; if (!p) return;
+    var def = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+    var title = prompt('Name this ride:', def); if (!title) return;
+    api('addride', {path: p, title: title}).then(function (s2) {
+      if (s2 && s2.result) api('select', {key: s2.result.key});
+    });
+  });
+}
+
+// ---------- live test sliders ----------
+(function () {
+  var NAME = {traction: 'Traction'};
+  $('sliders').innerHTML = LIVE_AXES.map(function (d) {
+    return '<div class="sl"><b>' + (NAME[d] || d) + '</b><input type="range" min="-100" max="100" value="0" id="sl-' + d + '">' +
+           '<output id="o-' + d + '">0%</output><button class="btn" id="sw-' + d + '">Sweep</button></div>';
+  }).join('');
+  LIVE_AXES.forEach(function (d) {
+    var r = $('sl-' + d), t = 0;
+    r.oninput = function () {
+      dragging = d; $('o-' + d).textContent = r.value + '%';
+      if (S) S.live.vals[d] = +r.value;
+      var now = Date.now(); if (now - t > 40) { t = now; api('live.set', {d: d, v: r.value}); }
+    };
+    r.onchange = function () { api('live.set', {d: d, v: r.value}); dragging = null; };
+    $('sw-' + d).onclick = function () { api('live.sweep', {d: d}); };
+  });
+})();
+function centerAll() { api('live.center'); }
+
+// ---------- live 3D rig preview ----------
+var cv = $('rig3d'), cx = cv.getContext('2d');
+function box(x, y, z, hx, hy, hz) {
+  var p = []; [-1, 1].forEach(function (a) { [-1, 1].forEach(function (b) { [-1, 1].forEach(function (c) { p.push([x + a * hx, y + b * hy, z + c * hz]); }); }); });
+  return p;
+}
+var EDGES = [[0,1],[0,2],[0,4],[1,3],[1,5],[2,3],[2,6],[3,7],[4,5],[4,6],[5,7],[6,7]];
+function rot(p, yw, pt, rl) {
+  var x = p[0], y = p[1], z = p[2], c, s, t;
+  c = Math.cos(yw); s = Math.sin(yw); t = x * c + z * s; z = -x * s + z * c; x = t;
+  c = Math.cos(pt); s = Math.sin(pt); t = y * c - z * s; z = y * s + z * c; y = t;
+  c = Math.cos(rl); s = Math.sin(rl); t = x * c - y * s; y = x * s + y * c; x = t;
+  return [x, y, z];
+}
+function proj(p) {
+  var x = p[0], y = p[1], z = p[2], a = -28 * Math.PI / 180, e = 20 * Math.PI / 180, t;
+  t = x * Math.cos(a) + z * Math.sin(a); z = -x * Math.sin(a) + z * Math.cos(a); x = t;
+  t = y * Math.cos(e) - z * Math.sin(e); z = y * Math.sin(e) + z * Math.cos(e); y = t;
+  var f = 620 / (620 + z);
+  return [320 + x * f * 1.24, 320 - y * f * 1.24];
+}
+function draw() {
+  requestAnimationFrame(draw);
+  if (page !== 'live' || !S) return;
+  var v = S.live.vals, D = Math.PI / 180;
+  var pt = v.pitch / 100 * 20 * D, rl = v.roll / 100 * 20 * D, yw = (v.yaw / 100 * 45 + v.traction / 100 * 22) * D;
+  var tx = v.sway / 100 * 55, ty = v.heave / 100 * 55, tz = -v.surge / 100 * 55;
+  cx.clearRect(0, 0, 640, 640);
+  cx.lineWidth = 1; cx.strokeStyle = '#26262a';
+  for (var g = -180; g <= 180; g += 60) {
+    var a = proj([g, -96, -180]), b = proj([g, -96, 180]); cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+    a = proj([-180, -96, g]); b = proj([180, -96, g]); cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+  }
+  [[box(0, -78, 0, 130, 10, 150), '#0a84ff'], [box(0, -44, 12, 82, 14, 90), '#8e8e93'],
+   [box(0, 30, 78, 82, 66, 14), '#aeaeb2'], [box(0, 108, 60, 24, 24, 24), '#f5f5f7']].forEach(function (part) {
+    var pr = part[0].map(function (p) { return proj(rot([p[0] + tx, p[1] + ty, p[2] + tz], yw, pt, rl)); });
+    cx.strokeStyle = part[1]; cx.lineWidth = 3;
+    EDGES.forEach(function (e) { cx.beginPath(); cx.moveTo(pr[e[0]][0], pr[e[0]][1]); cx.lineTo(pr[e[1]][0], pr[e[1]][1]); cx.stroke(); });
+  });
+  var n0 = proj(rot([tx, -40 + ty, -150 + tz], yw, pt, rl)), n1 = proj(rot([tx, -40 + ty, -230 + tz], yw, pt, rl));
+  cx.strokeStyle = '#30d158'; cx.lineWidth = 5; cx.beginPath(); cx.moveTo(n0[0], n0[1]); cx.lineTo(n1[0], n1[1]); cx.stroke();
+}
+draw();
+
+// ---------- keys + polling ----------
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { e.preventDefault(); api('estop'); }
+  else if (e.key === 'Enter' && page === 'rides' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); api('start'); }
+});
+if (location.hash) go(location.hash.slice(1));
+(function poll() { api('state').then(function () { setTimeout(poll, page === 'record' ? 80 : 250); }); })();
+</script>
+</body>
+</html>

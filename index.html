@@ -1,0 +1,1304 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>IOlauncher — VR</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<script src="aframe.min.js"></script>
+<style>
+  body { margin:0; background:#000; font-family: system-ui, Arial, sans-serif; color:#eaeef5; }
+  #menu {
+    position:fixed; inset:0; z-index:9999; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:22px;
+    background:radial-gradient(120% 120% at 50% 30%, #1a2030 0%, #05070c 70%);
+  }
+  #menu h1 { margin:0 0 6px; font-size:30px; letter-spacing:.5px; }
+  #menu p  { margin:0; color:#9fb0c8; }
+  #cards { display:flex; gap:22px; flex-wrap:wrap; justify-content:center; max-width:820px; }
+  .card {
+    width:280px; padding:22px; border-radius:16px; cursor:pointer; text-align:center;
+    background:#0f1626; border:2px solid #24314a; transition:all .15s;
+  }
+  .card:hover { border-color:#4f97e0; transform:translateY(-3px); background:#141d31; }
+  .card img { width:96px; height:96px; object-fit:contain; margin-bottom:10px; }
+  .card .ph { width:96px; height:96px; margin:0 auto 10px; border-radius:12px;
+              background:#1c2743; display:flex; align-items:center; justify-content:center; font-size:40px; }
+  .card b { font-size:19px; color:#eaeef5; }
+  #hud {
+    position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:9998; display:none;
+    max-width:560px; padding:13px 18px; border-radius:12px; text-align:center;
+    background:rgba(6,8,12,.9); color:#eaeef5; border:1px solid #24314a; line-height:1.5;
+  }
+  #hud b { color:#8fc0ff; }
+  #hud button, #menu .backbtn {
+    margin-top:10px; padding:9px 16px; border:2px solid #4f97e0; border-radius:10px;
+    background:#0f1626; color:#eaeef5; font-weight:700; font-size:14px; cursor:pointer;
+  }
+  #backbar { position:fixed; top:12px; left:12px; z-index:9998; display:none; }
+  #backbar button { padding:8px 14px; border:2px solid #33405c; border-radius:10px;
+                    background:#0f1626; color:#c8d2e2; font-weight:700; cursor:pointer; }
+</style>
+</head>
+<body>
+  <!-- MENU (pick a ride) -->
+  <div id="menu">
+    <div>
+      <h1>🎢 Ride Launcher</h1>
+      <p>Pick a ride. Then click the VR button, put the headset on, and press START on your PC.</p>
+    </div>
+    <div id="cards"></div>
+  </div>
+
+  <div id="backbar"><button id="back">← Menu</button></div>
+
+  <div id="hud">
+    <span id="hudtitle"></span><br>
+    <b>Put the Quest ON YOUR HEAD first</b>, then press the <b>V</b> key to enter VR.<br>
+    (Clicking while it's on the desk makes the Quest drop the session.)<br>
+    The ride starts automatically. Press <b>any controller button</b> to re-centre.
+    <br><button id="entervr" style="font-size:20px;padding:14px 28px;margin:12px 6px 4px;
+        background:#0a84ff;color:#fff;border:none;border-radius:10px;cursor:pointer;font-weight:bold">
+        ⛶ ENTER VR</button>
+    <br><button id="preview">▶ Preview on screen (no VR / test)</button>
+    <div id="vrerr" style="color:#ff8a8a;font-size:13px;margin-top:8px"></div>
+  </div>
+
+  <div id="msg" style="position:fixed; left:50%; top:14px; transform:translateX(-50%);
+       max-width:660px; padding:12px 18px; background:#3a1414; color:#ffdede;
+       border:1px solid #8a3030; border-radius:10px; font:14px system-ui, sans-serif;
+       z-index:9999; display:none; text-align:center;"></div>
+
+  <a-scene ride-core background="color: #000000"
+           renderer="colorManagement: true; antialias: true; foveationLevel: 0; highRefreshRate: true; precision: high"
+           style="display:block;">
+    <a-assets>
+      <video id="ride" crossorigin="anonymous" playsinline webkit-playsinline preload="auto"></video>
+      <img id="iconimg" crossorigin="anonymous">
+      <img id="dashimg" crossorigin="anonymous">
+      <video id="dashvid" crossorigin="anonymous" playsinline webkit-playsinline muted preload="auto"></video>
+      <video id="winvid" crossorigin="anonymous" playsinline webkit-playsinline muted preload="auto"></video>
+      <img id="doorimg" crossorigin="anonymous">
+    </a-assets>
+
+    <a-entity id="rig" position="0 0 0">
+      <!-- MOTION COMPENSATION node: sits at head height. When the H6 physically tilts
+           you, the headset senses it and the world would swim; we counter-rotate this
+           node by the platform's motion so the screen stays put while you still FEEL
+           the movement. Rotation only (about the head), so the view doesn't translate. -->
+      <a-entity id="comp" position="0 1.6 0">
+        <a-camera position="0 0 0" wasd-controls="enabled:false" look-controls="pointerLockEnabled:false"></a-camera>
+      </a-entity>
+
+      <!-- RIDE-CART BODY: you sit inside it. Fixed to the vehicle (turns with re-centre,
+           stays put when you look around) so it reads as a real ride car. It blocks the
+           bottom of the screen down to your feet. Shown only when a ride's config sets
+           "cockpit": true. -->
+      <a-entity id="cockpit" visible="false">
+        <!-- floor at your feet -->
+        <a-cylinder position="0 0.04 -0.15" radius="1.25" height="0.06"
+                    material="color:#14151b; metalness:0.1; roughness:0.9"></a-cylinder>
+        <!-- the car tub wall around you (open top so you see the screen above the rim) -->
+        <a-cylinder position="0 0.62 -0.15" radius="1.2" height="1.32" open-ended="true"
+                    material="color:#23252f; side:double; metalness:0.25; roughness:0.7"></a-cylinder>
+        <!-- glossy rim trim along the top edge -->
+        <a-torus position="0 1.28 -0.15" radius="1.2" radius-tubular="0.045" rotation="90 0 0"
+                 material="color:#8a2f8a; metalness:0.5; roughness:0.35"></a-torus>
+        <!-- front hood / dashboard, raised + tilted, clearly blocks the lower screen -->
+        <a-box position="0 1.16 -1.12" width="2.05" height="0.62" depth="0.55" rotation="-18 0 0"
+               material="color:#1b1c24; metalness:0.3; roughness:0.6"></a-box>
+        <!-- hood front face dropping to the floor -->
+        <a-box position="0 0.52 -1.33" width="2.05" height="1.05" depth="0.08"
+               material="color:#181920; metalness:0.2; roughness:0.7"></a-box>
+        <!-- safety lap bar across the front -->
+        <a-cylinder position="0 1.06 -0.72" radius="0.05" height="1.75" rotation="0 0 90"
+                    material="color:#b23bb2; metalness:0.5; roughness:0.3"></a-cylinder>
+      </a-entity>
+
+      <!-- (the ride-vehicle dashboard now lives inside #cartmount below, so it MOVES with
+           the H6 platform motion.) -->
+
+      <!-- ============ 3D DeLorean RIDE VEHICLE (config "cockpit3d") ============
+           A modeled ride car you sit inside: floor, seat, side consoles, a curved
+           dashboard housing carrying the REAL console texture + time-circuit screens,
+           an overhead canopy frame, and a padded LAP BAR across your lap. Child of #rig
+           so it turns with re-centre and stays around you the whole ride. -->
+      <a-entity id="veh" visible="false">
+        <!-- floor pan -->
+        <a-box position="0 0.05 -0.35" width="2.5" height="0.1" depth="2.6"
+               material="color:#0d0e12; metalness:0.3; roughness:0.7"></a-box>
+        <!-- seat pan + seat back you sit against -->
+        <a-box position="0 0.5 0.55" width="1.7" height="0.18" depth="0.7"
+               material="color:#16171d; metalness:0.2; roughness:0.8"></a-box>
+        <a-box position="0 1.05 0.92" width="1.7" height="1.0" depth="0.16" rotation="-8 0 0"
+               material="color:#1a1b22; metalness:0.2; roughness:0.8"></a-box>
+        <!-- left / right tub walls (angled inward, high sides like the ride car) -->
+        <a-box position="-1.25 0.9 -0.15" width="0.14" height="1.5" depth="2.5" rotation="0 0 6"
+               material="color:#202230; metalness:0.35; roughness:0.6"></a-box>
+        <a-box position="1.25 0.9 -0.15" width="0.14" height="1.5" depth="2.5" rotation="0 0 -6"
+               material="color:#202230; metalness:0.35; roughness:0.6"></a-box>
+        <!-- glossy rail along each side top -->
+        <a-cylinder position="-1.28 1.62 -0.15" radius="0.05" height="2.5" rotation="90 0 0"
+                    material="color:#7a2f8a; metalness:0.6; roughness:0.3"></a-cylinder>
+        <a-cylinder position="1.28 1.62 -0.15" radius="0.05" height="2.5" rotation="90 0 0"
+                    material="color:#7a2f8a; metalness:0.6; roughness:0.3"></a-cylinder>
+        <!-- DASH HOUSING: a curved console body under the real-photo dash -->
+        <a-box position="0 0.72 -1.15" width="2.5" height="0.9" depth="0.5" rotation="-20 0 0"
+               material="color:#111218; metalness:0.4; roughness:0.55"></a-box>
+        <a-box position="0 0.2 -1.4" width="2.5" height="0.9" depth="0.1"
+               material="color:#0c0d11; metalness:0.3; roughness:0.7"></a-box>
+        <!-- REAL console photo on the dash face -->
+        <a-plane position="0 1.02 -1.08" width="2.5" height="0.62" rotation="-58 0 0"
+                 material="shader: flat; src: #dashimg; side: double"></a-plane>
+        <!-- extra glowing time-circuit strip above the dash -->
+        <a-plane position="0 1.34 -1.02" width="1.1" height="0.12" rotation="-40 0 0"
+                 material="shader: flat; color:#e8402a; opacity:0.9"></a-plane>
+        <!-- OVERHEAD canopy frame (open, so the dome fills your upper view) -->
+        <a-cylinder position="-1.15 2.0 -1.1" radius="0.055" height="1.6" rotation="90 0 22"
+                    material="color:#1a1b22; metalness:0.5; roughness:0.4"></a-cylinder>
+        <a-cylinder position="1.15 2.0 -1.1" radius="0.055" height="1.6" rotation="90 0 -22"
+                    material="color:#1a1b22; metalness:0.5; roughness:0.4"></a-cylinder>
+        <a-cylinder position="0 2.55 -1.05" radius="0.055" height="2.5" rotation="0 0 90"
+                    material="color:#1a1b22; metalness:0.5; roughness:0.4"></a-cylinder>
+        <!-- LAP BAR: padded bar across your lap + two supports -->
+        <a-cylinder position="0 0.95 -0.28" radius="0.075" height="1.5" rotation="0 0 90"
+                    material="color:#26272f; metalness:0.4; roughness:0.6"></a-cylinder>
+        <a-cylinder position="-0.62 0.78 0.05" radius="0.05" height="0.7" rotation="18 0 0"
+                    material="color:#3a3b45; metalness:0.6; roughness:0.4"></a-cylinder>
+        <a-cylinder position="0.62 0.78 0.05" radius="0.05" height="0.7" rotation="18 0 0"
+                    material="color:#3a3b45; metalness:0.6; roughness:0.4"></a-cylinder>
+        <!-- soft interior light -->
+        <a-light type="point" intensity="0.5" distance="4" color="#88b0ff" position="0 1.7 -0.5"></a-light>
+      </a-entity>
+
+      <!-- ============ EXTERNAL 3D RIDE-VEHICLE MODEL (config "vehicle_model") ============
+           A real ride-car model (glTF/GLB) you sit inside. Child of #rig so it stays fixed to
+           the vehicle and masks the bottom of the dome. Placement (pos/rot/scale) is config-
+           driven so any model can be seated correctly. -->
+      <a-entity id="cartmount">
+        <a-entity id="vehmodel" visible="false"></a-entity>
+        <!-- Optional dashboard image (config "dash_image") - blocks the lower
+             dome and, inside #cartmount, MOVES WITH THE H6. Placed via config dash_pos/rot. -->
+        <a-entity id="dashboard" visible="false"
+                  geometry="primitive: plane; width: 3.0; height: 0.53"
+                  material="shader: flat; src: #dashimg; transparent: true; side: double"
+                  position="0 0.95 -1.05" rotation="-52 0 0"></a-entity>
+
+        <!-- ===== LIVE RIDE-VEHICLE (config "dash_video") =====
+             The DeLorean you sit in while watching the omnimax: the REAL ride dashboard as a
+             live, synced video strip (Doc on the monitor, time circuits, speedo, flux cap),
+             placed exactly where the original interior camera saw it (design eye 0,1.6,0:
+             strip spans 11.8-29.4 deg below the eye line, +-45 deg wide), plus the cabin
+             around you up to the window line. Inside #cartmount = moves with the H6. -->
+        <a-entity id="dashveh" visible="false">
+          <!-- compact cabin: floor 0.40 (seated eye 1.2 m above it), door/dash tops 0.98 -->
+          <a-entity id="dashlive" geometry="primitive: plane; width: 2.8; height: 0.5133"
+                    material="shader: flat; src: #dashvid; transparent: true; side: double"
+                    position="0 0.7233 -1.15"></a-entity>
+          <!-- under-dash cabin + floor (no dome showing below the dash) -->
+          <a-plane position="0 0.52 -1.16" width="2.8" height="0.24"
+                   material="shader: flat; color: #07080b"></a-plane>
+          <a-plane position="0 0.40 -0.28" rotation="-90 0 0" width="2.8" height="1.76"
+                   material="shader: flat; color: #060709"></a-plane>
+          <!-- door panels up to the window line (dash-top height) -->
+          <a-plane position="-1.4 0.69 -0.28" rotation="0 90 0" width="1.76" height="0.58"
+                   material="shader: flat; color: #0c0d12; side: double"></a-plane>
+          <a-plane position="1.4 0.69 -0.28" rotation="0 -90 0" width="1.76" height="0.58"
+                   material="shader: flat; color: #0c0d12; side: double"></a-plane>
+          <!-- DeLorean brushed-stainless sill trim along the door tops -->
+          <a-box position="-1.38 0.985 -0.28" width="0.05" height="0.035" depth="1.76"
+                 material="shader: flat; color: #8f959e"></a-box>
+          <a-box position="1.38 0.985 -0.28" width="0.05" height="0.035" depth="1.76"
+                 material="shader: flat; color: #8f959e"></a-box>
+        </a-entity>
+      </a-entity>
+    </a-entity>
+
+    <!-- ============ LAUNCH-BAY ROOM (config "room") ============
+         A stylized 3D garage where the ride begins. You sit in the car inside this room;
+         at launch the room drops away + fades and the omnimax dome takes over. Child of the
+         scene (world space) so 'rising' = sliding the room down relative to you. -->
+    <a-entity id="bay" visible="false" position="0 0 0">
+      <a-box position="0 -0.05 0" width="14" height="0.1" depth="14"
+             material="color:#0b0c10; metalness:0.3; roughness:0.8"></a-box>
+      <a-box position="0 4 0" width="14" height="0.1" depth="14"
+             material="color:#070809; roughness:1"></a-box>
+      <!-- front wall = the DANGER AUTOMATIC DOOR -->
+      <a-plane position="0 2.2 -6.9" width="14" height="5.6"
+               material="shader: flat; src: #doorimg; side: front"></a-plane>
+      <!-- back + side walls (dark ribbed garage) -->
+      <a-box position="0 2.2 6.9" width="14" height="5.6" depth="0.1"
+             material="color:#15171e; metalness:0.3; roughness:0.7"></a-box>
+      <a-box position="-6.9 2.2 0" width="0.1" height="5.6" depth="14"
+             material="color:#13151b; metalness:0.3; roughness:0.7"></a-box>
+      <a-box position="6.9 2.2 0" width="0.1" height="5.6" depth="14"
+             material="color:#13151b; metalness:0.3; roughness:0.7"></a-box>
+      <a-light type="ambient" color="#3a4055" intensity="0.6"></a-light>
+      <a-light type="point" intensity="0.8" distance="12" color="#aab4d0" position="0 3.6 -1"></a-light>
+    </a-entity>
+
+    <!-- idle icon floating on black (shown while waiting for START) -->
+    <a-image id="idle" src="#iconimg" position="0 1.6 -2.4" width="0.8" height="0.8"
+             transparent="true" visible="false"></a-image>
+    <a-text id="idletext" value="" align="center" color="#8fc0ff" width="4"
+            position="0 1.05 -2.4" visible="false"></a-text>
+
+    <!-- the giant curved screen (hidden until START). #screen = mono / left eye,
+         #screen2 = right eye (only used when a ride's config sets "stereo":"sbs"). -->
+    <a-sphere id="screen" visible="false" position="0 1.6 0"
+      radius="16" phi-start="200" phi-length="140" theta-start="52" theta-length="78"
+      segments-width="120" segments-height="80"
+      material="shader: flat; src: #ride; side: back; npot: true"></a-sphere>
+    <a-sphere id="screen2" visible="false" position="0 1.6 0"
+      radius="16" phi-start="200" phi-length="140" theta-start="52" theta-length="78"
+      segments-width="120" segments-height="80"
+      material="shader: flat; src: #ride; side: back; npot: true"></a-sphere>
+    <!-- FLAT big cinema screen (no curve). Used when a ride config sets "flat": true. -->
+    <a-plane id="flatscreen" visible="false" position="0 1.6 -8"
+      width="19.2" height="10.8"
+      material="shader: flat; src: #ride; side: double; npot: true"></a-plane>
+    <!-- WINDSHIELD VIEW (intro): the scene outside the ride vehicle (garage door -> tunnel),
+         seen through the windshield over the live dash. Placed from the rider's real eye. -->
+    <a-plane id="winscreen" visible="false" position="0 1.6 -8" width="22" height="8.7"
+      material="shader: flat; src: #winvid; side: double; npot: true"></a-plane>
+  </a-scene>
+
+  <script>
+    AFRAME.registerComponent('ride-core', {
+      init: function () {
+        var video = document.querySelector('#ride');
+        var iconimg = document.querySelector('#iconimg');
+        var screen = document.querySelector('#screen');
+        var screen2 = document.querySelector('#screen2');
+        var flatscreen = document.querySelector('#flatscreen');
+        var sphere360 = { setAttribute: function(){} };   // 360 now uses #screen; stub kept for safety
+        var idle = document.querySelector('#idle');
+        var idletext = document.querySelector('#idletext');
+        var cockpit = document.querySelector('#cockpit');
+        var dashboard = document.querySelector('#dashboard');
+        var dashimg = document.querySelector('#dashimg');
+        var veh = document.querySelector('#veh');
+        var vehmodel = document.querySelector('#vehmodel');
+        var cartmount = document.querySelector('#cartmount');
+        var dashveh = document.querySelector('#dashveh');
+        var dashlive = document.querySelector('#dashlive');
+        var dashvid = document.querySelector('#dashvid');
+        var winvid = document.querySelector('#winvid');
+        var winscreen = document.querySelector('#winscreen');
+        // RIG TRACKER: a Quest controller strapped to the H6 (launcher setting) = the platform's
+        // REAL motion, whatever SRS smoothing does. p0/q0 = its pose at ride start (rig level).
+        var trk = { hand: '', p0: null, q0: null, Bc: null, cq0: null };
+        var compS = { t: 0, trackT: 0, mode: '' };
+        var PAGE_VER = 'rc4';                       // the app checks this: an old VR window can't capture
+        var cap = { on: false, q0: null, buf: [], sent: 0, done: false, dbg: '', n: 0 };   // RIG CAPTURE run in progress
+        var rp = { t: null, q: null, N: 0, cur: 0, key: '' };              // saved REAL rig rotation for this ride
+        var sonos = { on: false, t: null, at: 0, giveUp: false, waitT: 0 };   // ride sound on a Wi-Fi speaker: video follows ITS clock
+        function sonosNow(){ return (sonos.on && sonos.t !== null) ? sonos.t + (performance.now() - sonos.at) / 1000 : null; }
+        var livePose = null, livePoseT = 0;     // Ride & Record: your live controller motion
+        var performMode = false;                 // Ride & Record: no vehicle / dashboard, plain video
+        var rigCal = null, vcalib = null, _cartYaw = 0, _calSetup = false;   // VR car = rig (Match VR car)
+        var _vm = { i: -1, s: [], sent: false };
+        // fit measured head motion = k * commanded rig fraction (sine), over rig delays 0..1 s
+        function vcalFit(s, vc) {
+          var n = s.length, my = 0, i;
+          for (i = 0; i < n; i++) my += s[i][1];
+          my /= n;
+          var best = { r: 0, k: 0, lag: 0.15 };
+          for (var L = 0; L <= 1.0001; L += 1 / 30) {
+            var xs = [], mx = 0;
+            for (i = 0; i < n; i++) {
+              var x = vc.A * Math.sin(2 * Math.PI * vc.f * ((s[i][0] - vc.t0) / 1000 - L));
+              xs.push(x); mx += x;
+            }
+            mx /= n;
+            var sxx = 0, sxy = 0, syy = 0;
+            for (i = 0; i < n; i++) { var dx = xs[i] - mx, dy = s[i][1] - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+            var r = sxy / Math.sqrt(sxx * syy + 1e-12);
+            if (r > best.r) best = { r: r, k: sxy / (sxx + 1e-12), lag: L };     // same direction
+            if (-r > best.r) best = { r: -r, k: sxy / (sxx + 1e-12), lag: L };   // flipped
+          }
+          return { gain: Math.abs(best.k), inv: best.k < 0, r: best.r, lag: best.lag };
+        }
+        var dashMaskApplied = false, eyeBase = null, _eyeV = null;
+        var bay = document.querySelector('#bay');
+        var doorimg = document.querySelector('#doorimg');
+        var rig = document.querySelector('#rig');
+        var comp = document.querySelector('#comp');
+        var camEl = document.querySelector('a-camera');
+        var menu = document.getElementById('menu');
+        var cards = document.getElementById('cards');
+        var hud = document.getElementById('hud');
+        var hudtitle = document.getElementById('hudtitle');
+        var backbar = document.getElementById('backbar');
+
+        var sceneEl = this.el;
+        // The scene is unlit (the dome uses a flat shader). Make the ride-vehicle GLB flat too
+        // so its baked red/purple colours always show (otherwise it renders BLACK with no light).
+        if (vehmodel) vehmodel.addEventListener('model-loaded', function(){
+          vehmodel.object3D.traverse(function(o){
+            if (o.isMesh && o.material){
+              var old = o.material;
+              var m = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xffffff, side: THREE.DoubleSide });
+              if (old && old.map) m.map = old.map;
+              o.material = m;
+            }
+          });
+        });
+        var cfg = null, rideKey = null, started = false, flipInit = false, stereo = false, stereoReady = false, flat = false, flatUntil = 0;
+        var veh3d = false, roomMode = false, riseAt = 0, risen = false;   // 3D vehicle + launch-bay rise
+        var mode360 = false;                                               // full 360 equirect sphere
+        var lastRecenter = 0, lastEstop = 0, lastVt = 0;
+        var vcal2 = { v: -1, locked: false }, _seenRc = false;   // saved VR calibration (set once in the app)
+        var endT = 0, waitGoClear = false;             // ride end -> back to the logo, START again
+
+        // ---- black/stall self-heal + on-screen reason (instead of silent black) ----
+        var msgEl = document.getElementById('msg');
+        function showMsg(t){ if (msgEl){ msgEl.textContent = t; msgEl.style.display = 'block'; } }
+        function hideMsg(){ if (msgEl){ msgEl.style.display = 'none'; } }
+        var _lastCt = -1, _stall = 0;
+        video.addEventListener('playing', hideMsg);
+        video.addEventListener('error', function(){
+          showMsg('Video could not load. If the screen stays black, close the IO Studios ' +
+                  'window and reopen it from the app (a leftover copy may be running).');
+        });
+        // any gesture (click / key / entering VR) resumes a stalled video AND turns sound on
+        // a click / key / entering VR only unlocks sound; it must NOT start the ride video
+        // (the ride starts only with START), otherwise ENTER VR would start the audio early
+        function userGesture(){ if (video){ video.muted = !!sonos.on; if (started && video.paused) video.play().catch(function(){}); } }
+        window.addEventListener('pointerdown', userGesture);
+        window.addEventListener('keydown', userGesture);
+
+        // ---- image-sharpness: max anisotropic filtering on the video texture ----
+        var _maxAniso = 0;
+        function sharpen(tex){
+          if (!tex) return;
+          try {
+            if (!_maxAniso) _maxAniso = (sceneEl.renderer.capabilities.getMaxAnisotropy() || 1);
+            if (tex.anisotropy === _maxAniso) return;      // already sharpened (cheap to call each frame)
+            tex.anisotropy = _maxAniso;
+            tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+            tex.generateMipmaps = false; tex.needsUpdate = true;
+          } catch(e){}
+        }
+
+        // motion-compensation data (parsed from the ride's motion.csv)
+        var mc = { gain: 0, t: null, roll: null, pitch: null, yaw: null, heave: null, sway: null, surge: null, cur: 0, N: 0 };
+        var DEG = Math.PI / 180;
+
+        function loadMotion(key) {
+          mc.t = null; mc.gain = 0; mc.cur = 0; mc.N = 0;
+          fetch('rides/' + key + '/motion.csv', {cache:'no-store'}).then(function(r){
+            if (!r.ok) throw 0; return r.text();
+          }).then(function(txt){
+            var lines = txt.trim().split(/\r?\n/);
+            var head = lines[0].split(',');
+            function col(names){ for (var i=0;i<head.length;i++){ if (names.indexOf(head[i].trim())>=0) return i; } return -1; }
+            var it = col(['time_s']), ir = col(['roll_deg','roll']),
+                ip = col(['pitch_deg','pitch']), iy = col(['yaw_deg','yaw']),
+                ih = col(['heave_mm','heave']), isw = col(['sway_mm','sway']), isu = col(['surge_mm','surge']);
+            if (it < 0) return;
+            var N = lines.length - 1;
+            var t = new Float32Array(N), rr = new Float32Array(N),
+                pp = new Float32Array(N), yy = new Float32Array(N),
+                hh = new Float32Array(N), sw = new Float32Array(N), su = new Float32Array(N);
+            for (var i=0;i<N;i++){
+              var p = lines[i+1].split(',');
+              t[i]  = parseFloat(p[it]) || 0;
+              rr[i] = ir>=0 ? (parseFloat(p[ir])||0) : 0;
+              pp[i] = ip>=0 ? (parseFloat(p[ip])||0) : 0;
+              yy[i] = iy>=0 ? (parseFloat(p[iy])||0) : 0;
+              hh[i] = ih>=0 ? (parseFloat(p[ih])||0) : 0;
+              sw[i] = isw>=0 ? (parseFloat(p[isw])||0) : 0;
+              su[i] = isu>=0 ? (parseFloat(p[isu])||0) : 0;
+            }
+            mc.t = t; mc.roll = rr; mc.pitch = pp; mc.yaw = yy;
+            mc.heave = hh; mc.sway = sw; mc.surge = su; mc.N = N; mc.cur = 0;
+          }).catch(function(){ mc.t = null; });
+        }
+
+        function applyConfig(c) {
+          cfg = c;
+          var s = c.screen || {};
+          screen.setAttribute('position', '0 ' + (c.screen_y || 1.6) + ' ' + (c.screen_z || 0));   // higher = rider sits lower in the dome
+          [screen, screen2].forEach(function(sc){
+            sc.setAttribute('radius', s.radius || 16);
+            sc.setAttribute('phi-start', s.phiStart || 200);
+            sc.setAttribute('phi-length', s.phiLength || 140);
+            sc.setAttribute('theta-start', s.thetaStart || 52);
+            sc.setAttribute('theta-length', s.thetaLength || 78);
+          });
+          cockpit.setAttribute('visible', !!c.cockpit);
+          if (c.dash) {                     // real ride-vehicle dashboard in front of you
+            dashimg.setAttribute('src', 'rides/' + rideKey + '/' + c.dash);
+            if (c.dash_w) dashboard.setAttribute('geometry',
+                'primitive: plane; width: ' + c.dash_w + '; height: ' + (c.dash_h || (c.dash_w/5.63)));
+            if (c.dash_pos) dashboard.setAttribute('position', c.dash_pos);
+            if (c.dash_rot) dashboard.setAttribute('rotation', c.dash_rot);
+            dashboard.setAttribute('visible', true);
+          } else {
+            dashboard.setAttribute('visible', false);
+          }
+          // LIVE ride-vehicle dashboard video (shown from dash_after, synced to the ride video)
+          dashMaskApplied = false; eyeBase = null;
+          dashveh.setAttribute('visible', false);
+          var dyaw = (c.dash_yaw || 0), dof = c.dash_off || [0, 0, 0], ya = dyaw * Math.PI / 180;
+          dashveh.setAttribute('rotation', '0 ' + dyaw + ' 0');
+          // dash_off is in vehicle space: [right, up, toward rider]
+          dashveh.setAttribute('position', (dof[0] * Math.cos(ya) + dof[2] * Math.sin(ya)) + ' ' + dof[1] + ' ' +
+                                           (-dof[0] * Math.sin(ya) + dof[2] * Math.cos(ya)));
+          if (c.dash_video) {
+            dashvid.setAttribute('src', 'rides/' + rideKey + '/' + c.dash_video);
+            try { dashvid.muted = true; dashvid.load(); } catch(e){}
+          } else {
+            try { dashvid.pause(); } catch(e){}
+            dashvid.removeAttribute('src');
+          }
+          // windshield view for the intro (window_video until window_until)
+          winscreen.setAttribute('visible', false);
+          if (c.window_video) {
+            winvid.setAttribute('src', 'rides/' + rideKey + '/' + c.window_video);
+            try { winvid.muted = true; winvid.load(); } catch(e){}
+            winscreen.setAttribute('width', c.window_w || 22);
+            winscreen.setAttribute('height', c.window_h || 8.7);
+          } else {
+            try { winvid.pause(); } catch(e){}
+            winvid.removeAttribute('src');
+          }
+          mode360 = !!c.mode360;
+          if (mode360) {                    // FULL 360: reuse the working #screen sphere, full wrap
+            var srot = c.sphere_rot || '0 90 0';   // aim the equirect FORWARD (dash toward -Z)
+            [screen, screen2].forEach(function(sc){
+              sc.setAttribute('radius', c.sphere_radius || 100);
+              sc.setAttribute('phi-start', 0); sc.setAttribute('phi-length', 360);
+              sc.setAttribute('theta-start', 0); sc.setAttribute('theta-length', 180);
+              sc.setAttribute('rotation', srot);
+            });
+          } else {
+            screen.setAttribute('rotation', '0 0 0'); screen2.setAttribute('rotation', '0 0 0');
+          }
+          // 3D ride vehicle + launch-bay room
+          veh3d = !!c.cockpit3d;
+          roomMode = !!c.room;
+          riseAt = c.rise_at || 0; risen = false;
+          if (roomMode) doorimg.setAttribute('src', 'rides/' + rideKey + '/' + (c.door || 'door.png'));
+          veh.setAttribute('visible', veh3d);
+          // external GLB ride-vehicle model (config "vehicle_model")
+          if (c.vehicle_model) {
+            vehmodel.setAttribute('gltf-model', 'url(rides/' + rideKey + '/' + c.vehicle_model + ')');
+            vehmodel.setAttribute('position', c.vehicle_pos || '0 0 0');
+            vehmodel.setAttribute('rotation', c.vehicle_rot || '0 0 0');
+            vehmodel.setAttribute('scale', c.vehicle_scale || '1 1 1');
+            vehmodel.setAttribute('visible', true);
+          } else {
+            vehmodel.setAttribute('visible', false);
+            vehmodel.removeAttribute('gltf-model');
+          }
+          bay.setAttribute('visible', false);
+          bay.object3D.position.set(0, 0, 0);
+          mc.gain = (typeof c.motion_comp === 'number') ? c.motion_comp : 0;
+          stereo = (c.stereo === 'sbs'); stereoReady = false;
+          flat = !!c.flat;
+          flatUntil = c.flat_until || 0;    // >0 = switch flat cockpit -> curved dome at this video time
+          if (flat) {                       // big flat cinema screen (config can size it)
+            var fd = c.flat_dist || 8, fw = c.flat_w || 19.2, fh = c.flat_h || 10.8;
+            flatscreen.setAttribute('position', '0 1.6 ' + (-fd));
+            flatscreen.setAttribute('width', fw);
+            flatscreen.setAttribute('height', fh);
+          }
+          flipInit = false;
+        }
+
+        // Side-by-side 3D: give each eye its own video texture (its own half of the
+        // frame) and put them on three.js stereo layers - layer 1 renders to the LEFT
+        // eye, layer 2 to the RIGHT eye (a WebXR convention three.js sets up for us).
+        function setupStereo() {
+          var lm = screen.getObject3D('mesh'), rm = screen2.getObject3D('mesh');
+          var v = document.querySelector('#ride');
+          if (!lm || !rm) return false;
+          [ [lm], [rm] ].forEach(function(pair){
+            var m = pair[0];
+            var tex = new THREE.VideoTexture(v);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+            if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+            m.material.map = tex; m.material.needsUpdate = true; sharpen(tex);
+          });
+          lm.layers.set(1); rm.layers.set(2);            // left eye / right eye
+          var cam = camEl && camEl.getObject3D('camera');
+          if (cam) cam.layers.enable(1);                 // flat preview shows the left eye
+          return true;
+        }
+
+        function showIdle() {
+          menu.style.display = 'none';
+          backbar.style.display = 'block';
+          hud.style.display = 'block';
+          hudtitle.innerHTML = '🎢 <b>' + (cfg.title || 'Ride') + '</b> — armed';
+          if (cfg.idle_image) {                       // a full logo card instead of icon + "ready" text
+            iconimg.setAttribute('src', cfg.idle_image);
+            var lw = cfg.idle_width || 2.6, la = cfg.idle_aspect || 0.551;
+            idle.setAttribute('width', lw); idle.setAttribute('height', lw * la);
+            idle.setAttribute('visible', true); idletext.setAttribute('visible', false);
+          } else if (cfg.icon) { iconimg.setAttribute('src', 'rides/' + rideKey + '/' + cfg.icon);
+                          idle.setAttribute('width', 0.8); idle.setAttribute('height', 0.8);
+                          idle.setAttribute('visible', true); idletext.setAttribute('visible', false); }
+          else { idle.setAttribute('visible', false);
+                 idletext.setAttribute('value', cfg.title || 'Ready'); idletext.setAttribute('visible', true); }
+          screen.setAttribute('visible', false); screen2.setAttribute('visible', false); flatscreen.setAttribute('visible', false);
+          sphere360.setAttribute('visible', false);
+          // room rides: sit in the launch bay while armed
+          bay.setAttribute('visible', roomMode);
+          bay.object3D.position.set(0, 0, 0);
+        }
+
+        // is this video time inside the recorded capture (and not in a gap where the controller was lost)?
+        function rpCovers(v) {
+          if (!rp.N || v < rp.t[0] || v > rp.t[rp.N - 1]) return false;
+          while (rp.cur < rp.N - 1 && rp.t[rp.cur + 1] <= v) rp.cur++;
+          while (rp.cur > 0 && rp.t[rp.cur] > v) rp.cur--;
+          return rp.cur >= rp.N - 1 || rp.t[rp.cur + 1] - rp.t[rp.cur] < 0.5;
+        }
+        function loadRigPose(key) {
+          rp.t = null; rp.q = null; rp.N = 0; rp.cur = 0; rp.key = key;
+          fetch('/__rigpose_ok?ride=' + encodeURIComponent(key), {cache:'no-store'}).then(function(r){ return r.json(); })
+            .then(function(ok){
+              if (!ok.ok || rp.key !== key) return null;
+              return fetch('rides/' + key + '/rig_pose.csv', {cache:'no-store'}).then(function(r){ return r.text(); });
+            }).then(function(txt){
+              if (!txt || rp.key !== key) return;
+              var L = txt.trim().split(/\r?\n/), N = L.length - 1;
+              var t = new Float32Array(N), q = new Float32Array(N * 4);
+              for (var i = 0; i < N; i++) {
+                var p = L[i + 1].split(',');
+                t[i] = parseFloat(p[0]);
+                for (var k = 0; k < 4; k++) q[i * 4 + k] = parseFloat(p[k + 1]);
+              }
+              rp.t = t; rp.q = q; rp.N = N;
+            }).catch(function(){});
+        }
+        function selectRide(key) {
+          if (!key) return;
+          rideKey = key; started = false;
+          sonos.giveUp = false; sonos.waitT = 0;
+          loadRigPose(key);
+          fetch('rides/' + key + '/config.json', {cache:'no-store'}).then(function(r){return r.json();})
+            .then(function(c){
+              applyConfig(c);
+              video.pause(); video.removeAttribute('src');
+              video.setAttribute('src', 'rides/' + key + '/' + c.video); video.load();
+              if (c.start_at) video.addEventListener('loadedmetadata', function () {
+                try { video.currentTime = c.start_at; } catch(e) {}
+              }, {once: true});
+              showIdle();
+            });
+          loadMotion(key);
+          fetch('/__select?ride=' + encodeURIComponent(key), {cache:'no-store'}).catch(function(){});
+        }
+
+        function start() {
+          if (started || !cfg) return; started = true;
+          mc.cur = 0;
+          trk.p0 = null; trk.Bc = null; trk.cq0 = null;     // tracker re-zeroes on the level rig at ride start
+          cap.q0 = null; cap.buf = []; cap.done = false; cap.n = 0; rp.cur = 0; sonos.waitT = 0;
+          compS.hq = rigHeading(); compS.e = {x: 0, y: 0, z: 0};
+          hud.style.display = 'none';
+          idle.setAttribute('visible', false); idletext.setAttribute('visible', false);
+          // room rides hold the dome hidden until the rise; others show it now
+          risen = false;
+          if (mode360) { screen.setAttribute('visible', true); }
+          else if (roomMode) {
+            bay.setAttribute('visible', true); bay.object3D.position.set(0, 0, 0);
+            screen.setAttribute('visible', false);
+          } else if (flat) { flatscreen.setAttribute('visible', true); }
+          else { screen.setAttribute('visible', true); if (stereo) screen2.setAttribute('visible', true); }
+          hideMsg();
+          // The app launches the browser with autoplay forced on, so unmuted play works
+          // instantly (sound + picture, no click). If that's ever blocked, fall back to a
+          // MUTED play (always allowed -> picture never black) and unmute on first gesture.
+          var st0 = cfg.start_at || 0;                  // the ride begins here (e.g. 0:12)
+          if (st0 && !(sonos.on && sonosNow() !== null) && Math.abs((video.currentTime || 0) - st0) > 0.3 &&
+              (video.currentTime || 0) < st0) { try { video.currentTime = st0; } catch(e) {} }
+          if (sonos.on && sonosNow() !== null) {        // sound is on the Sonos: picture follows it
+            video.muted = true;
+            try { video.currentTime = Math.max(0, sonosNow()); } catch(e) {}
+          }
+          video.muted = !!sonos.on;
+          video.play().catch(function(){
+            video.muted = true;
+            video.play().catch(function(){ setTimeout(function(){ video.play().catch(function(){}); }, 120); });
+          });
+          fetch('/__ride_start', {cache:'no-store'}).catch(function(){});
+        }
+
+        function toMenu() {
+          started = false; rideKey = null; cfg = null;
+          video.pause();
+          screen.setAttribute('visible', false); screen2.setAttribute('visible', false); flatscreen.setAttribute('visible', false);
+          sphere360.setAttribute('visible', false);
+          idle.setAttribute('visible', false); idletext.setAttribute('visible', false);
+          cockpit.setAttribute('visible', false);
+          dashboard.setAttribute('visible', false);
+          veh.setAttribute('visible', false); bay.setAttribute('visible', false);
+          if (vehmodel) vehmodel.setAttribute('visible', false);
+          if (dashveh) dashveh.setAttribute('visible', false);
+          try { dashvid.pause(); winvid.pause(); } catch(e){}
+          if (winscreen) winscreen.setAttribute('visible', false);
+          hud.style.display = 'none'; backbar.style.display = 'none';
+          menu.style.display = 'flex';
+          fetch('/__select?ride=', {cache:'no-store'}).catch(function(){});
+        }
+
+        // Reset view: wherever you're looking becomes the new forward, AND your
+        // position is pulled back to the centre of the screen. Works in VR (reads the
+        // live headset pose) and in the flat preview.
+        function recenter() {
+          var srcObj;
+          var r = sceneEl && sceneEl.renderer;
+          if (r && r.xr && r.xr.isPresenting && r.xr.getCamera) { srcObj = r.xr.getCamera(); }
+          else { srcObj = camEl && camEl.object3D; }
+          if (!srcObj) return;
+          var q = new THREE.Quaternion(), p = new THREE.Vector3();
+          srcObj.getWorldQuaternion(q);
+          srcObj.getWorldPosition(p);
+          var yaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
+          var rigObj = rig.object3D;
+          var dY = -yaw;
+          // head offset from the rig origin, in world x/z
+          var dx = p.x - rigObj.position.x, dz = p.z - rigObj.position.z;
+          var c = Math.cos(dY), s = Math.sin(dY);
+          var rx = dx * c + dz * s, rz = -dx * s + dz * c;   // rotate that offset by dY
+          rigObj.rotation.y += dY;                            // face current gaze forward
+          rigObj.position.x = -rx;                            // bring head back to centre
+          rigObj.position.z = -rz;
+          trk.Bc = null;                                      // re-seat the tracked vehicle
+        }
+
+        // Emergency halt on the browser side: stop the picture and drop back to idle.
+        // (The PC launcher does the real work: kills motion + levels the rig.)
+        function finishRide() {
+          started = false; endT = 0; waitGoClear = true;
+          try { video.pause(); video.currentTime = (cfg && cfg.start_at) || 0; } catch(e) {}
+          fetch('/__ride_end', {cache:'no-store'}).catch(function(){});
+          if (cfg) showIdle();
+        }
+
+        function haltRide() {
+          started = false;
+          video.pause();
+          screen.setAttribute('visible', false); screen2.setAttribute('visible', false); flatscreen.setAttribute('visible', false);
+          idle.setAttribute('visible', false);
+          idletext.setAttribute('value', 'STOPPED — press START to resume');
+          idletext.setAttribute('visible', true);
+          hud.style.display = 'block';
+        }
+
+        // build menu cards from the server's ride list
+        fetch('/__rides', {cache:'no-store'}).then(function(r){return r.json();}).then(function(list){
+          list.forEach(function(rd){
+            var el = document.createElement('div'); el.className = 'card';
+            var vis = rd.icon ? '<img src="rides/'+rd.key+'/'+rd.icon+'">' : '<div class="ph">🎢</div>';
+            el.innerHTML = vis + '<b>' + rd.title + '</b>';
+            el.addEventListener('click', function(){ selectRide(rd.key); });
+            cards.appendChild(el);
+          });
+          // AUTO-LOAD the ride the desktop app selected, so the page opens straight into it
+          // (no second menu to click through). Put the headset on and enter VR.
+          fetch('/__status', {cache:'no-store'}).then(function(r){return r.json();}).then(function(st){
+            if (st && st.ride) {
+              selectRide(st.ride);
+              if (location.search.indexOf('preview') >= 0) setTimeout(function(){
+                try { start(); } catch(e){}
+                if (location.search.indexOf('diag') >= 0) setInterval(function(){   // test: state -> title
+                  document.title = 'DIAG t=' + (video.currentTime||0).toFixed(1) + ' paused=' + video.paused +
+                    ' rs=' + video.readyState + ' started=' + started + ' dash=' + dashveh.getAttribute('visible') +
+                    ' dv=' + (dashvid.currentTime||0).toFixed(1) + '/' + dashvid.readyState + (dashvid.paused?'P':'>') +
+                    ' eye=' + (eyeBase ? eyeBase.y.toFixed(2) : '-');
+                }, 500);
+                var sk = new URLSearchParams(location.search).get('seek');   // test: jump into the ride
+                if (sk) { var tries = 0, skv = parseFloat(sk);
+                  var siv = setInterval(function(){
+                    tries++;
+                    try { if (video.readyState >= 1 && Math.abs(video.currentTime - skv) > 3) video.currentTime = skv; } catch(e){}
+                    if ((video.currentTime >= skv - 1 && video.currentTime < skv + 30) || tries > 40) clearInterval(siv);
+                  }, 400); }
+              }, 2200);
+            }
+          }).catch(function(){});
+        });
+
+        // MSFS-style: the moment you enter VR, snap the screen to right in front of
+        // you. We fire it a few times over the first second because the very first
+        // headset pose isn't valid yet, so we let it settle then lock forward.
+        sceneEl.addEventListener('enter-vr', function () {
+          userGesture();                    // entering VR turns sound on + resumes the video
+          // supersample: render sharper than the CV1's native panel, then downsample
+          try { if (sceneEl.renderer.xr.setFramebufferScaleFactor) sceneEl.renderer.xr.setFramebufferScaleFactor(1.3); } catch(e){}
+          var n = 0;
+          var iv = setInterval(function () { if (!vcal2.locked) recenter(); if (++n >= 6) clearInterval(iv); }, 180);
+          // the ride does NOT start by itself: it loads and WAITS for START (launcher button /
+          // Enter), so nobody misses the beginning while the headset is still going on
+          if (cfg && !started && !cfg.idle_image) { idletext.setAttribute('value', 'READY  -  the ride starts when you press START');
+                                 idletext.setAttribute('visible', true); }
+        });
+
+        // ---- RECENTRE FROM THE VR CONTROLLER (Space can't reach a headset session) ----
+        // Any controller button / trigger / thumbstick-press recenters. Polled each frame
+        // while presenting, debounced. This is the reliable recentre in the headset.
+        var _btnWas = false;
+        function pollControllerRecenter(){
+          var r = sceneEl.renderer, sess = r && r.xr && r.xr.getSession && r.xr.getSession();
+          if (!sess || !sess.inputSources) { _btnWas = false; return; }
+          var down = false;
+          for (var i=0;i<sess.inputSources.length;i++){
+            if (trk.hand && sess.inputSources[i].handedness === trk.hand) continue;  // strapped to the rig
+            var gp = sess.inputSources[i].gamepad;
+            if (!gp) continue;
+            for (var b=0;b<gp.buttons.length;b++){ if (gp.buttons[b] && gp.buttons[b].pressed){ down = true; break; } }
+            if (down) break;
+          }
+          if (down && !_btnWas && !vcal2.locked) recenter();   // fire once per press (off once calibrated)
+          _btnWas = down;
+        }
+
+        document.getElementById('preview').addEventListener('click', start);
+        document.getElementById('back').addEventListener('click', toMenu);
+
+        // ---- big ENTER VR button + full error reporting (title + on-screen) ----
+        (function(){
+          var errdiv = document.getElementById('vrerr');
+          function log(m){ try { document.title = 'VRLOG:: ' + m; } catch(e){} if (errdiv) errdiv.textContent = m;
+            try { fetch('/__vrlog?m=' + encodeURIComponent(m), {cache:'no-store'}); } catch(e){} }
+          if (navigator.xr && navigator.xr.requestSession) {
+            var orig = navigator.xr.requestSession.bind(navigator.xr);
+            navigator.xr.requestSession = function(mode, opts){
+              log('requesting ' + mode + ' feats=' + JSON.stringify(opts||{}));
+              return orig(mode, opts).then(function(s){
+                log('SESSION-OK ' + mode + ' vis=' + s.visibilityState);
+                try {
+                  s.addEventListener('end', function(){ log('session END event'); });
+                  s.addEventListener('visibilitychange', function(){ log('vis-> ' + s.visibilityState); });
+                } catch(e){}
+                return s;
+              }, function(e){ log('SESSION-FAIL ' + mode + ' :: ' + (e && e.name) + ': ' + (e && e.message)); throw e; });
+            };
+          } else { log('navigator.xr missing'); }
+          sceneEl.addEventListener('enter-vr', function(){
+            setTimeout(function(){
+              var r=sceneEl.renderer, xr=r&&r.xr, sess=xr&&xr.getSession&&xr.getSession();
+              var pres = !!(xr&&xr.isPresenting);
+              var vis = sess ? sess.visibilityState : 'no-session';
+              var mode = sess ? (sess.mode||'?') : '?';
+              log('IN-VR pres='+pres+' vis='+vis+' mode='+mode);
+            }, 1000);
+          });
+          sceneEl.addEventListener('exit-vr', function(){ log('exited VR'); });
+          // A-Frame checks for a headset ONCE at page load. With Quest Link, Link often isn't up
+          // yet (or drops and reconnects), so A-Frame decides "no headset" and Enter VR just goes
+          // fullscreen on the monitor. Re-ask the browser every 2 s and on every Enter VR press.
+          var _xrOK = false;
+          function xrCheck(){
+            if (!navigator.xr || !navigator.xr.isSessionSupported) return Promise.resolve(false);
+            return navigator.xr.isSessionSupported('immersive-vr').then(function(ok){ _xrOK = !!ok; return _xrOK; },
+                                                                      function(){ return _xrOK; });
+          }
+          xrCheck(); setInterval(xrCheck, 2000);
+          try { if (navigator.xr) navigator.xr.addEventListener('devicechange', xrCheck); } catch(e){}
+          var _origHC = sceneEl.checkHeadsetConnected.bind(sceneEl);
+          sceneEl.checkHeadsetConnected = function(){ return _xrOK || _origHC(); };
+          function doEnter(){
+            try {
+              var p = sceneEl.enterVR();
+              if (p && p.catch) p.catch(function(e){ log('enterVR err: ' + (e && e.name) + ': ' + (e && e.message)); });
+            } catch(e){ log('enterVR threw: ' + (e && e.message || e)); }
+          }
+          window.enterVRnow = function(){
+            log('entering... headset=' + _xrOK);
+            if (_xrOK) return doEnter();
+            xrCheck().then(function(ok){           // still inside the click's activation window
+              log('recheck headset=' + ok);
+              if (ok) doEnter();
+              else log('NO HEADSET: the browser cannot see the Quest. Check Quest Link is on (blue Link screen), then press Enter VR again.');
+            });
+          };
+          var eb = document.getElementById('entervr');
+          if (eb) eb.addEventListener('click', window.enterVRnow);
+        })();
+        function onKey(ev){
+          if (ev.code === 'Space' || ev.key === ' ') { ev.preventDefault(); if (!vcal2.locked) recenter(); }
+          if (ev.code === 'KeyV' || ev.key === 'v' || ev.key === 'V') {  // V = enter VR (wear headset FIRST, then press V)
+            ev.preventDefault(); if (window.enterVRnow) window.enterVRnow();
+          }
+          if (ev.code === 'Enter' || ev.key === 'Enter' || ev.keyCode === 13) {
+            if (cfg && !started) { ev.preventDefault(); start(); }   // Enter = start the ride
+          }
+          if (ev.code === 'Escape' || ev.key === 'Escape' || ev.keyCode === 27) {
+            ev.preventDefault(); ev.stopPropagation();
+            haltRide();                                    // stop the picture NOW
+            fetch('/__estop', {cache:'no-store'}).catch(function(){});  // stop motion + level rig
+          }
+        }
+        // capture phase on BOTH document and window so nothing (fullscreen, canvas focus)
+        // can swallow Esc before we stop the ride.
+        document.addEventListener('keydown', onKey, true);
+        window.addEventListener('keydown', onKey, true);
+
+        // poll launcher state (GUI can select a ride, press START, re-centre) AND report the
+        // video's playback time in the SAME request, so motion stays synced without a second
+        // request stream competing with the video for connections.
+        setInterval(function(){
+          var playing = (started && video && !video.paused && !video.ended) ? 1 : 0;
+          var vt = (video && video.currentTime) ? video.currentTime : 0;
+          // self-heal: if the ride should be playing but the video is paused (autoplay
+          // blocked) or stalled, keep nudging it and, after ~3s, say why instead of black.
+          var atEnd = started && video && (video.ended || (video.duration && video.currentTime >= video.duration - 0.25));
+          if (atEnd) {
+            if (!endT) endT = performance.now();
+            if (performance.now() - endT > 1500) finishRide();     // capture / recording finish first
+          } else endT = 0;
+          if (started && video && !atEnd) {
+            if (video.paused) video.play().catch(function(){});
+            if (video.currentTime > 0.05 && video.currentTime !== _lastCt) {
+              _lastCt = video.currentTime; _stall = 0; hideMsg();
+            } else if (++_stall === 20) {
+              showMsg('Ride is not playing. Click this page once (or press Enter). If it ' +
+                      'stays black, close IO Studios and reopen it from the app.');
+            }
+          }
+          var _xr = sceneEl.renderer && sceneEl.renderer.xr && sceneEl.renderer.xr.isPresenting;
+          fetch('/__status?vt=' + vt + '&playing=' + playing + '&ready=' + ((cfg && video && video.readyState >= 3) ? 1 : 0) +
+                '&invr=' + (_xr ? 1 : 0) + '&started=' + (started ? 1 : 0) + '&pv=' + PAGE_VER + (cap.on ? '&capd=' + encodeURIComponent(cap.dbg) : ''), {cache:'no-store'})
+            .then(function(r){return r.json();}).then(function(s){
+            if (s.ride && s.ride !== rideKey) selectRide(s.ride);
+            if (!s.ride && rideKey) toMenu();
+            if (s.estop > lastEstop) { lastEstop = s.estop; haltRide(); }
+            cap.on = !!(s.capture && s.capture.on && s.capture.ride === rideKey);
+            sonos.on = !!(s.sonos && s.sonos.on) && !sonos.giveUp && !(s.sonos && s.sonos.failed);
+            if (sonos.on) { sonos.t = (s.sonos.t === null || s.sonos.t === undefined) ? null : s.sonos.t; sonos.at = performance.now(); }
+            if (s.calib && s.calib.v !== vcal2.v) { vcal2.v = s.calib.v; vcal2.locked = true; applyCalib(s.calib); }
+            else if (!s.calib && vcal2.locked) { vcal2.locked = false; vcal2.v = -1; }
+            if (waitGoClear && !s.go) waitGoClear = false;
+            if (s.go && !started && !waitGoClear) {       // START pressed: begin as soon as it's loaded
+              // with the Sonos: wait until its sound is playing - but NEVER more than 8 s. If the speaker is
+              // off / asleep / unreachable, the ride starts anyway with its sound in the headset.
+              if (sonos.on && sonos.t === null) {
+                if (!sonos.waitT) sonos.waitT = performance.now();
+                if (performance.now() - sonos.waitT > 8000) { sonos.giveUp = true; sonos.on = false; }
+              }
+              var sOk = !sonos.on || sonos.t !== null;
+              if (video && video.readyState >= 3 && sOk) start(); else if (video && video.readyState < 3) { try { video.load(); } catch(e){} }
+            }
+            if (s.recenter > lastRecenter) {             // the app's 'Set forward': re-centre AND save it
+              var first = !_seenRc; lastRecenter = s.recenter;     // (an old press from before this page opened = ignore)
+              if (!first) {
+                recenter(); var ro = rig.object3D;
+                fetch('/__calib_set?yaw=' + ro.rotation.y + '&x=' + ro.position.x + '&y=' + ro.position.y + '&z=' + ro.position.z,
+                      {cache:'no-store'}).catch(function(){});
+              }
+            }
+            _seenRc = true;
+            if ((s.tracker || '') !== trk.hand) { trk.hand = s.tracker || ''; trk.p0 = null; trk.Bc = null; trk.cq0 = null; }
+            if (s.live) { livePose = s.live; livePoseT = performance.now(); }
+            performMode = !!s.perform;
+            rigCal = s.vcal || null;
+            vcalib = s.vcalib || null;
+          }).catch(function(){});
+        }, 150);
+
+        var _vtSent = 0;
+        this.tick = function () {
+          if (!cfg) return;
+          // report video time from the RENDER loop too (runs every VR frame; setInterval can be
+          // throttled by Chrome while you're in the headset -> motion used to freeze)
+          if (started && video && !video.paused && !video.ended) {
+            var nowT = performance.now();
+            if (nowT - _vtSent > 100) { _vtSent = nowT;
+              fetch('/__vtime?t=' + video.currentTime.toFixed(3), {cache:'no-store'}).catch(function(){}); }
+          }
+          pollControllerRecenter();          // any controller button recenters (headset-safe)
+          // RIG CAPTURE: record the strapped controller's rotation (relative to the level rig at
+          // START) against the video clock, and stream it to the launcher in small batches.
+          if (cap.on) {                     // what the headset sees (shown in the app if it can't capture)
+            var rr = sceneEl.renderer, xs = rr && rr.xr && rr.xr.getSession && rr.xr.getSession();
+            var srcs = [];
+            if (xs) for (var si = 0; si < xs.inputSources.length; si++) {
+              var ss_ = xs.inputSources[si]; srcs.push((ss_.handedness || '?') + (ss_.gripSpace ? '' : '(nogrip)'));
+            }
+            cap.dbg = 'vr=' + ((rr && rr.xr && rr.xr.isPresenting) ? 1 : 0) + ' want=' + (trk.hand || 'none') +
+                      ' seen=' + (srcs.join('+') || 'nothing') + ' started=' + (started ? 1 : 0) + ' samples=' + cap.n;
+          }
+          if (started && cap.on && trk.hand && video) {
+            var tq = trackerPose(true);
+            if (tq) {
+              if (!cap.q0) cap.q0 = tq.q.clone();
+              if (!compS.hq) compS.hq = gazeHeading();
+              var qr = toRig(tq.q.clone().multiply(cap.q0.clone().invert()));
+              cap.n++;
+              cap.buf.push((video.currentTime || 0).toFixed(3) + ',' + qr.x.toFixed(5) + ',' + qr.y.toFixed(5) + ',' +
+                           qr.z.toFixed(5) + ',' + qr.w.toFixed(5));
+            }
+            var nowCap = performance.now();
+            var ended = video.ended || (video.duration && video.currentTime >= video.duration - 0.2);
+            if (cap.buf.length && (nowCap - cap.sent > 400 || ended)) {
+              fetch('/__rigpose?d=' + cap.buf.join(';') + (ended && !cap.done ? '&done=1' : ''), {cache:'no-store'}).catch(function(){});
+              cap.buf = []; cap.sent = nowCap; if (ended) cap.done = true;
+            } else if (ended && !cap.done) {
+              fetch('/__rigpose?done=1', {cache:'no-store'}).catch(function(){}); cap.done = true;
+            }
+          }
+          // SONOS: the ride sound plays on the Wi-Fi speaker; the (muted) video follows its clock.
+          // Small drift -> nudge the speed; big jump -> seek. Motion follows the video, so all three line up.
+          if (started && sonos.on && video && !video.ended) {
+            var st_ = sonosNow();
+            if (st_ !== null) {
+              if (!video.muted) video.muted = true;
+              var dd = st_ - video.currentTime;
+              if (Math.abs(dd) > 0.35) { try { video.currentTime = st_; } catch(e) {} video.playbackRate = 1; }
+              else video.playbackRate = Math.max(0.94, Math.min(1.06, 1 + dd * 0.6));
+            }
+          } else {
+            if (video && video.playbackRate !== 1) video.playbackRate = 1;
+            // speaker gave up / failed mid-ride: put the sound back in the headset
+            if (started && video && video.muted && (sonos.giveUp || !sonos.on) && !video.paused) video.muted = false;
+          }
+          // ---- LAUNCH-BAY RISE: at rise_at, reveal the dome and drop the bay away ----
+          if (started && roomMode && riseAt > 0) {
+            var ct = video.currentTime || 0;
+            if (ct >= riseAt) {
+              if (!risen) { risen = true; screen.setAttribute('visible', true); }
+              var pr = Math.min(1, (ct - riseAt) / 2.5);
+              bay.object3D.position.y = -10 * (pr * pr);      // accelerating drop = we launch upward
+              if (pr >= 1 && bay.getAttribute('visible')) bay.setAttribute('visible', false);
+            }
+          }
+          var cb = cfg.crop_bottom || 0;
+          // flat cockpit until flatUntil, then the curved dome takes over (one continuous video)
+          var useFlat = flat && (flatUntil <= 0 || (video.currentTime || 0) < flatUntil);
+          if (started && flat && flatUntil > 0) {
+            // key off the DOME's state (the windshield view may have hidden the flat screen)
+            if (screen.getAttribute('visible') !== !useFlat) {
+              flatscreen.setAttribute('visible', useFlat);
+              screen.setAttribute('visible', !useFlat);
+            }
+          }
+          if (useFlat) {
+            var fm = flatscreen.getObject3D('mesh');
+            if (fm && fm.material && fm.material.map) {
+              var tf = fm.material.map;
+              tf.wrapS = tf.wrapT = THREE.RepeatWrapping;
+              var mirf = (cfg.flat_mirror !== undefined) ? !!cfg.flat_mirror : !!cfg.mirror;
+              tf.repeat.x = mirf ? -1 : 1; tf.offset.x = mirf ? 1 : 0;
+              tf.repeat.y = 1 - cb; tf.offset.y = cb; tf.needsUpdate = true;
+              sharpen(tf);
+            }
+          } else if (stereo) {
+            if (!stereoReady) stereoReady = setupStereo();
+            var lm = screen.getObject3D('mesh'), rm = screen2.getObject3D('mesh');
+            if (lm && lm.material.map) { var tl = lm.material.map;   // left half of the SBS frame
+              tl.repeat.x = 0.5; tl.offset.x = 0.0; tl.repeat.y = 1 - cb; tl.offset.y = cb; }
+            if (rm && rm.material.map) { var tr = rm.material.map;   // right half
+              tr.repeat.x = 0.5; tr.offset.x = 0.5; tr.repeat.y = 1 - cb; tr.offset.y = cb; }
+          } else {
+            var mesh = screen.getObject3D('mesh');
+            if (mesh) mesh.layers.set(0);         // undo any stereo layer from a prior 3D ride
+            if (mesh && mesh.material && mesh.material.map) {
+              var t = mesh.material.map;
+              if (!flipInit) { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+                               t.needsUpdate = true; flipInit = true; }
+              if (mode360) {                 // full equirect, inside view (flip X), no crop
+                var m360 = (cfg.sphere_mirror === false) ? false : true;
+                t.repeat.x = m360 ? -1 : 1; t.offset.x = m360 ? 1 : 0;
+                t.repeat.y = 1; t.offset.y = 0;
+              } else {
+                var mir = !!cfg.mirror;
+                t.repeat.x = mir ? -1 : 1; t.offset.x = mir ? 1 : 0;
+                t.repeat.y = 1 - cb; t.offset.y = cb;
+              }
+              sharpen(t);
+            }
+          }
+
+          // MOTION COMPENSATION (rethought): the H6's ACTUAL tilt lags the commanded motion
+          // (SRS washout + rig inertia) and is only partial, so counter-rotating by the raw
+          // command made the screen swim. Instead we EASE the view toward a partial PITCH/ROLL
+          // estimate that tracks how the rig really settles, and we never fight YAW. Result:
+          // a gentle stabilization, not a jerky fight. Tune strength with config "motion_comp".
+          if (comp) {
+            var cr = comp.object3D.rotation, cq = comp.object3D.quaternion;
+            var nowC = performance.now(), dtC = Math.min(0.1, Math.max(0.001, (nowC - (compS.t || nowC)) / 1000));
+            compS.t = nowC;
+            var body360 = mode360 && mc.gain > 0;          // 360 cabin = body-fixed world
+            // ---- 1) RIG TRACKER (exact): a controller strapped to the H6 reports the rig's REAL
+            //      rotation every frame (after SRS smoothing, limits, motor lag - everything).
+            //      Headset pose = Rrig * headRel, camera = comp * headset  ->  comp = Rrig^-1.
+            var tpz = (started && body360 && trk.hand && cfg.comp_tracker !== false) ? trackerPose(true) : null;
+            if (tpz) {
+              if (!trk.cq0) trk.cq0 = tpz.q.clone();       // the level rig at ride start = zero
+              var qRig = tpz.q.clone().multiply(trk.cq0.clone().invert());
+              if (mc.gain !== 1) qRig = new THREE.Quaternion().slerp(qRig, mc.gain);
+              var qT = qRig.invert();
+              if (compS.mode === 'tracker') cq.slerp(qT, 1 - Math.exp(-dtC / 0.025)); else cq.copy(qT);
+              compS.trackT = nowC; compS.mode = 'tracker';
+            } else if (body360 && compS.mode === 'tracker' && nowC - compS.trackT < 400) {
+              // tracker blinked out for a moment: hold the last exact pose, no jump
+            } else if (started && body360 && rp.N > 1 && !trk.hand && rpCovers(video.currentTime || 0)) {
+              // ---- 1b) RECORDED rig motion (from a Rig Capture run): replay the H6's REAL rotation
+              //      at this exact video time - same ride + same settings = same rig movement.
+              var vtr = video.currentTime || 0;
+              while (rp.cur < rp.N - 1 && rp.t[rp.cur + 1] <= vtr) rp.cur++;
+              while (rp.cur > 0 && rp.t[rp.cur] > vtr) rp.cur--;
+              var j0 = rp.cur, j1 = Math.min(rp.N - 1, j0 + 1);
+              var w = (j1 > j0) ? Math.max(0, Math.min(1, (vtr - rp.t[j0]) / Math.max(1e-6, rp.t[j1] - rp.t[j0]))) : 0;
+              var qa = new THREE.Quaternion(rp.q[j0*4], rp.q[j0*4+1], rp.q[j0*4+2], rp.q[j0*4+3]);
+              var qb = new THREE.Quaternion(rp.q[j1*4], rp.q[j1*4+1], rp.q[j1*4+2], rp.q[j1*4+3]);
+              qa.slerp(qb, w);
+              if (!compS.hq) compS.hq = gazeHeading();
+              cq.copy(fromRig(qa).invert()); compS.mode = 'recorded';
+            } else {
+              // ---- 2) MODEL (no tracker): predict the rig the way SRS will move it.
+              var tpx = 0, trz = 0, tyw = 0;
+              if (started && mc.gain > 0 && mc.t && mc.N > 1) {
+                var g = mc.gain;
+                var lead = (typeof cfg.comp_lead === 'number') ? cfg.comp_lead : 0.10;  // launcher sends this far ahead
+                var vt = (video.currentTime || 0) + lead;
+                while (mc.cur < mc.N - 1 && mc.t[mc.cur + 1] <= vt) mc.cur++;
+                while (mc.cur > 0 && mc.t[mc.cur] > vt) mc.cur--;
+                var i = mc.cur;
+                var a = (i + 1 < mc.N) ? Math.max(0, Math.min(1, (vt - mc.t[i]) / Math.max(1e-6, mc.t[i + 1] - mc.t[i]))) : 0;
+                function at(arr) { return (i + 1 < mc.N) ? arr[i] + (arr[i + 1] - arr[i]) * a : arr[i]; }
+                // while you RECORD, the rig follows your stick, not the file
+                var lvc = (performMode && livePose && nowC - livePoseT < 600) ? livePose : null;
+                var cp = lvc ? (lvc.pitch || 0) : at(mc.pitch), crl = lvc ? (lvc.roll || 0) : at(mc.roll),
+                    cyw = lvc ? (lvc.yaw || 0) : at(mc.yaw);
+                if (body360 && cfg.comp_rig) {
+                  // exactly what the launcher sends SRS: frac = tanh(G*u)/tanh(G), u = value / our full
+                  var G = (rigCal && rigCal.g) || 2.6, FU = (rigCal && rigCal.full) || {pitch:16, roll:17, yaw:10};
+                  var tG = Math.tanh(G);
+                  var rigDeg = function (v, ax) {
+                    var u = Math.max(-1.5, Math.min(1.5, v / (FU[ax] || 1)));
+                    var f = G <= 1 ? u : Math.tanh(G * u) / tG;
+                    return Math.max(-1, Math.min(1, f)) * (cfg.comp_rig[ax] || 0);
+                  };
+                  tpx = -rigDeg(cp, 'pitch') * DEG * g;
+                  trz = -rigDeg(crl, 'roll')  * DEG * g;
+                  tyw = -rigDeg(cyw, 'yaw')   * DEG * g;
+                } else {
+                  tpx = -cp * DEG * g;    // flat rides: pitch + roll only (the tilts that swim)
+                  trz = -crl * DEG * g;
+                }
+              }
+              // SRS smoothing + motor response ~ first-order lag with time constant comp_tau (s),
+              // frame-rate independent so it matches the rig at any headset refresh rate
+              var tau = (typeof cfg.comp_tau === 'number') ? cfg.comp_tau : 0.12;
+              var k = (body360 || cfg.comp_tau) ? (1 - Math.exp(-dtC / Math.max(0.005, tau))) : 0.12;
+              var ce = compS.e || (compS.e = {x: 0, y: 0, z: 0});
+              if (compS.mode !== 'model') { ce.x = tpx; ce.y = tyw; ce.z = trz; }   // no jump when switching over
+              ce.x += (tpx - ce.x) * k;
+              ce.z += (trz - ce.z) * k;
+              ce.y += (tyw - ce.y) * k;
+              if (started && !compS.hq) compS.hq = gazeHeading();
+              cq.copy(fromRig(new THREE.Quaternion().setFromEuler(new THREE.Euler(ce.x, ce.y, ce.z, 'XYZ'))));
+              compS.mode = 'model';
+            }
+          }
+
+          // ---- RIDE CART moves WITH the platform (so it feels bolted to you) ----
+          // Motion-comp removed gain*platform from the VIEW; the cart takes the complementary
+          // (1-gain)*platform so, relative to your eyes, it stays put during platform motion
+          // (attached to you) while you can still look around it. Plus a gentle heave/sway bob.
+          if (cartmount && cfg && (cfg.vehicle_model || cfg.dash || cfg.dash_video)) {
+            var cm = cartmount.object3D;
+            var vpx = 0, vrz = 0, vy = 0, vx = 0, vz = 0;
+            if (started && mc.t && mc.N > 1) {
+              while (mc.cur < mc.N - 1 && mc.t[mc.cur + 1] <= (video.currentTime || 0)) mc.cur++;
+              while (mc.cur > 0 && mc.t[mc.cur] > (video.currentTime || 0)) mc.cur--;
+              var j = mc.cur, kp = (1 - (mc.gain || 0));
+              var cartAmt = (typeof cfg.cart_follow === 'number') ? cfg.cart_follow : kp;
+              var inv = cfg.cart_invert ? -1 : 1;             // flip tilt direction if needed
+              // CLAMP the VISUAL cart tilt to a small angle so a big pitch never swings the
+              // hood up and blocks the video (you still FEEL the full motion on the H6).
+              var CMAX = (typeof cfg.cart_maxtilt === 'number') ? cfg.cart_maxtilt : 5;  // degrees
+              function clmp(v){ return Math.max(-CMAX, Math.min(CMAX, v)); }
+              // RIDE & RECORD: while you fly it with the controller, follow YOUR live motion
+              var lv = (livePose && performance.now() - livePoseT < 600) ? livePose : null;
+              function mv(k){ return lv ? (lv[k] || 0) : (mc[k] ? mc[k][j] : 0); }
+              vpx = clmp(mv('pitch') * cartAmt) * DEG * inv;  // tilt WITH the platform, capped
+              vrz = clmp(mv('roll')  * cartAmt) * DEG * inv;
+              var BOB = (typeof cfg.cart_bob === 'number') ? cfg.cart_bob : 0.0007;  // mm -> m
+              vy = mv('heave') * BOB;
+              vx = mv('sway') * BOB;
+              vz = -mv('surge') * BOB;                         // +surge = forward = -Z
+            }
+            // EYE-RELATIVE vehicle: in the headset the camera sits at the rig's 1.6 m PLUS the
+            // real tracked head height, so content laid out for a 1.6 m eye ends up BELOW you
+            // ("sitting on top of the car"). Measure the actual eye (in rig space), low-pass it
+            // so only the seated baseline is tracked, and seat the vehicle around it.
+            // FACE THE DOME: the rig's yaw is set by re-centre (head yaw at that moment), so a
+            // rig-fixed vehicle can end up pointing anywhere. Counter-rotate so the vehicle
+            // always faces the screen (world -Z), where re-centre turns your view.
+            if (cfg.dash_video || cfg.cart_world_align) {
+              var wy = -rig.object3D.rotation.y, cw = Math.cos(wy), sw = Math.sin(wy);
+              var bx = vx, bz = vz;
+              vx = bx * cw + bz * sw; vz = -bx * sw + bz * cw;
+              cm.rotation.order = 'YXZ';
+              cm.rotation.y = wy;
+            }
+            if (cfg.eye_relative && camEl) {
+              if (!_eyeV) _eyeV = new THREE.Vector3();
+              camEl.object3D.getWorldPosition(_eyeV);
+              rig.object3D.worldToLocal(_eyeV);
+              if (!eyeBase) eyeBase = _eyeV.clone(); else eyeBase.lerp(_eyeV, 0.015);
+              vx += eyeBase.x; vy += eyeBase.y - 1.6; vz += eyeBase.z;
+            }
+            var tp = (started && trk.hand) ? trackerPose() : null;
+            if (tp) {
+              // REAL platform motion: the vehicle is rigidly attached to the tracked controller.
+              // Poses are in the headset's tracking space (= #comp's frame), so place the cart
+              // there: W = comp * [T(p) R(q q0^-1) T(-p0)] * Bc, Bc = the level vehicle in comp space.
+              if (!trk.p0) { trk.p0 = tp.p.clone(); trk.q0 = tp.q.clone(); trk.Bc = null; }
+              rig.object3D.updateMatrixWorld(true);
+              if (!trk.Bc) {
+                var eb = eyeBase || new THREE.Vector3(0, 1.6, 0);
+                var B = new THREE.Matrix4().compose(new THREE.Vector3(eb.x, eb.y - 1.6, eb.z),
+                          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -rig.object3D.rotation.y, 0, 'YXZ')),
+                          new THREE.Vector3(1, 1, 1));
+                trk.Bc = comp.object3D.matrixWorld.clone().invert().multiply(rig.object3D.matrixWorld).multiply(B);
+              }
+              var qP = tp.q.clone().multiply(trk.q0.clone().invert());
+              var Mp = new THREE.Matrix4().makeTranslation(tp.p.x, tp.p.y, tp.p.z)
+                         .multiply(new THREE.Matrix4().makeRotationFromQuaternion(qP))
+                         .multiply(new THREE.Matrix4().makeTranslation(-trk.p0.x, -trk.p0.y, -trk.p0.z));
+              var Wm = comp.object3D.matrixWorld.clone().multiply(Mp).multiply(trk.Bc);
+              rig.object3D.matrixWorld.clone().invert().multiply(Wm).decompose(cm.position, cm.quaternion, cm.scale);
+            } else {
+              cm.rotation.x += (vpx - cm.rotation.x) * 0.15;
+              cm.rotation.z += (vrz - cm.rotation.z) * 0.15;
+              cm.position.x += (vx - cm.position.x) * 0.15;
+              cm.position.y += (vy - cm.position.y) * 0.15;
+              cm.position.z += (vz - cm.position.z) * 0.15;
+            }
+          }
+
+          // ---- LIVE DASHBOARD: show when the dome takes over, keep it locked to the ride video ----
+          if (cfg && cfg.dash_video && dashveh) {
+            var tnow = video.currentTime || 0;
+            var showDash = (started && !performMode && tnow >= (cfg.dash_after || 0)) || !!vcalib;
+            // MATCH VR CAR: still picture on the dome + the car + instructions in the headset
+            if (vcalib && !started) {
+              if (!_calSetup) {
+                _calSetup = true;
+                try { video.pause(); video.currentTime = 150; } catch(e){}
+                screen.setAttribute('visible', true); idle.setAttribute('visible', false);
+              }
+              idletext.setAttribute('value', vcalib.auto ?
+                ('MATCHING THE CAR (automatic)  ' + (vcalib.i + 1) + '/' + vcalib.n + ':  ' + vcalib.axis.toUpperCase() +
+                 (_vm.xr ? ('\nSit still, relax, look straight ahead.\nMeasuring how the rig moves you...  ' + (_vm.left || 0) + ' s')
+                         : '\nPut the headset on and enter VR (V key).\nMeasuring starts by itself.')) :
+                ('MATCH THE CAR  ' + (vcalib.i + 1) + '/' + vcalib.n + ':  ' +
+                vcalib.axis.toUpperCase() + '\nThe rig rocks ' + vcalib.axis + ' only. Make the dashboard\n' +
+                'look GLUED to you:  stick up/down = car moves more/less\n' +
+                'button 1 = looks right, next     button 2 = flip direction'));
+              idletext.setAttribute('visible', true);
+            } else if (_calSetup && !vcalib) {
+              _calSetup = false; idletext.setAttribute('visible', false);
+            }
+            if (performMode) {                                // no vehicle models while recording either
+              if (vehmodel && vehmodel.getAttribute('visible')) vehmodel.setAttribute('visible', false);
+              if (veh && veh.getAttribute('visible')) veh.setAttribute('visible', false);
+            }
+            if (dashveh.getAttribute('visible') !== showDash) dashveh.setAttribute('visible', showDash);
+            if (showDash) {
+              var dtarget = Math.max(0, tnow - (cfg.dash_video_start || 0));
+              if (!video.paused && dashvid.paused) { var dp = dashvid.play(); if (dp && dp.catch) dp.catch(function(){}); }
+              if (video.paused && !dashvid.paused) dashvid.pause();
+              if (dashvid.readyState >= 1 && Math.abs(dashvid.currentTime - dtarget) > 0.25) {
+                try { dashvid.currentTime = dtarget; } catch(e){}
+              }
+              if (!dashMaskApplied) {                          // cut the windshield view away
+                var dmesh = dashlive.getObject3D('mesh');
+                if (dmesh && dmesh.material) {
+                  dmesh.material.alphaMap = new THREE.TextureLoader().load(
+                      'rides/' + rideKey + '/' + (cfg.dash_mask || 'dash_mask.png'));
+                  dmesh.material.transparent = true;
+                  dmesh.material.needsUpdate = true;
+                  dashMaskApplied = true;
+                }
+              }
+            } else if (!dashvid.paused) {
+              dashvid.pause();
+            }
+          }
+
+          // ---- WINDSHIELD VIEW (intro): replaces the flat screen until window_until ----
+          if (cfg && cfg.window_video) {
+            var wt = video.currentTime || 0;
+            var showWin = started && !performMode && wt < (cfg.window_until || 0);
+            // recording: plain full video on the flat screen instead of the windshield view
+            if (performMode && started && flat && wt < (cfg.window_until || 0) && !flatscreen.getAttribute('visible'))
+              flatscreen.setAttribute('visible', true);
+            if (showWin && flatscreen.getAttribute('visible')) flatscreen.setAttribute('visible', false);
+            if (winscreen.getAttribute('visible') !== showWin) winscreen.setAttribute('visible', showWin);
+            if (showWin) {
+              syncVid(winvid, wt);
+              // world-fixed screen (the vehicle moves, the scenery doesn't), set from the
+              // rider's real eye: bottom edge window_bottom_deg below it, tucked behind the dash
+              var wd = cfg.window_dist || 8, wh = cfg.window_h || 8.7;
+              var ey = eyeBase ? eyeBase.y : 1.6;
+              var wb = -wd * Math.tan((cfg.window_bottom_deg || 36) * DEG);
+              winscreen.object3D.position.set(0, ey + wb + wh / 2, -wd);
+            } else if (!winvid.paused) {
+              winvid.pause();
+            }
+          }
+        };
+        // pose of the rig-mounted controller in the headset's tracking space (null if not tracked)
+        // Which way the RIG faces in the headset's tracking space = where you look when you press START.
+        // Captures + the prediction are stored in the rig's own frame and turned to this heading, so it
+        // doesn't matter which way the rig stands in the room or how the headset's room setup is turned.
+        function gazeHeading() {
+          var r = sceneEl && sceneEl.renderer;
+          if (!r || !r.xr || !r.xr.isPresenting || !r.xr.getCamera) return null;
+          var qc = new THREE.Quaternion(), qp = new THREE.Quaternion();
+          r.xr.getCamera().getWorldQuaternion(qc);
+          comp.object3D.getWorldQuaternion(qp);
+          var ql = qp.invert().multiply(qc);                       // headset in tracking space
+          var y = new THREE.Euler().setFromQuaternion(ql, 'YXZ').y;
+          return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), y);
+        }
+        function rigHeading() {                       // calibrated: the saved forward, else where you look
+          if (vcal2.locked) return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -rig.object3D.rotation.y);
+          return gazeHeading();
+        }
+        function applyCalib(c) {
+          var o = rig.object3D;
+          o.rotation.y = c.yaw; o.position.set(c.x, c.y, c.z); trk.Bc = null;
+        }
+        function toRig(q) { var h = compS.hq; return h ? h.clone().invert().multiply(q).multiply(h) : q.clone(); }
+        function fromRig(q) { var h = compS.hq; return h ? h.clone().multiply(q).multiply(h.clone().invert()) : q.clone(); }
+        function trackerPose(rotOnly) {
+          var r = sceneEl && sceneEl.renderer;
+          if (!r || !r.xr || !r.xr.isPresenting) return null;
+          var fr = r.xr.getFrame && r.xr.getFrame(), rs = r.xr.getReferenceSpace && r.xr.getReferenceSpace();
+          var ses = r.xr.getSession && r.xr.getSession();
+          if (!fr || !rs || !ses) return null;
+          for (var i = 0; i < ses.inputSources.length; i++) {
+            var src = ses.inputSources[i];
+            if (src.handedness !== trk.hand || !src.gripSpace) continue;
+            var ps = null; try { ps = fr.getPose(src.gripSpace, rs); } catch(e) {}
+            if (!ps || (ps.emulatedPosition && !rotOnly)) return null;   // rotation = gyro, fine without cameras
+            var o = ps.transform;
+            return { p: new THREE.Vector3(o.position.x, o.position.y, o.position.z),
+                     q: new THREE.Quaternion(o.orientation.x, o.orientation.y, o.orientation.z, o.orientation.w) };
+          }
+          return null;
+        }
+        // keep a muted side video locked to the main ride video
+        function syncVid(v, target) {
+          if (!video.paused && v.paused) { var p = v.play(); if (p && p.catch) p.catch(function(){}); }
+          if (video.paused && !v.paused) v.pause();
+          if (v.readyState >= 1 && Math.abs(v.currentTime - target) > 0.25) {
+            try { v.currentTime = target; } catch(e){}
+          }
+        }
+      }
+    });
+  </script>
+</body>
+</html>

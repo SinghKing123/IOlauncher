@@ -1,0 +1,7 @@
+{
+  "web_port": 8080,
+  "srs_host": "127.0.0.1",
+  "srs_port": 33001,
+  "ffmpeg": "",
+  "adb": ""
+}

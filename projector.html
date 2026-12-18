@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOlauncher — Projector</title>
+<style>
+  :root { --bg:#07080b; --card:#12141a; --line:#22252e; --text:#f3f5fa; --mute:#8a90a0; --blue:#3d8bff; --gold:#ffcf3d; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden;
+    font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; user-select:none; }
+  .screen { position:fixed; inset:0; display:none; }
+  .screen.on { display:block; }
+
+  /* ---------- menu ---------- */
+  #menu { padding:56px 72px; background:radial-gradient(1200px 700px at 20% -10%, #1a2240 0%, transparent 60%), var(--bg); }
+  header { display:flex; align-items:center; gap:22px; }
+  header img { height:54px; }
+  header h1 { font-size:34px; font-weight:700; margin:0; letter-spacing:.2px; }
+  header .sp { flex:1; }
+  .pill { border:1px solid var(--line); background:#0e1016; color:var(--text); border-radius:999px; padding:12px 22px;
+    font-size:17px; cursor:pointer; display:flex; gap:10px; align-items:center; }
+  .pill:hover, .pill.focus { border-color:var(--blue); }
+  .pill b { color:var(--gold); }
+  .row { display:flex; gap:28px; margin-top:44px; overflow-x:auto; padding:10px 6px 30px; scrollbar-width:none; }
+  .ride { flex:0 0 auto; width:270px; cursor:pointer; transition:transform .18s ease; outline:none; }
+  .ride .poster { width:270px; height:405px; border-radius:18px; background:#151821 center/cover no-repeat;
+    box-shadow:0 18px 40px rgba(0,0,0,.55); border:3px solid transparent; position:relative; overflow:hidden; }
+  .ride:hover, .ride.focus { transform:translateY(-8px) scale(1.04); }
+  .ride.focus .poster { border-color:var(--text); }
+  .ride .t { margin-top:14px; font-size:19px; font-weight:600; }
+  .ride .s { color:var(--mute); font-size:15px; margin-top:3px; }
+  .badge { position:absolute; right:12px; top:12px; background:var(--gold); color:#111; font-weight:800; font-size:15px;
+    padding:6px 11px; border-radius:9px; letter-spacing:.5px; }
+  .hint { position:fixed; left:72px; bottom:36px; color:var(--mute); font-size:16px; }
+  .hint kbd { background:#1a1d26; border:1px solid var(--line); border-radius:6px; padding:2px 8px; color:var(--text); }
+
+  /* ---------- player ---------- */
+  #player { background:#000; cursor:none; }
+  #player.showui { cursor:default; }
+  .vwrap { position:absolute; inset:0; overflow:hidden; }
+  video { position:absolute; left:0; top:0; width:100%; height:100%; object-fit:fill; background:#000; }
+  .vwrap.leftonly video { width:200%; }                /* 2D view of a 3D film: left eye fills the screen */
+  #count { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px;
+    background:#000; }
+  #count .num { font-size:220px; font-weight:800; line-height:1; }
+  #count .lab { font-size:30px; color:var(--mute); }
+  #count .glass { font-size:22px; color:var(--gold); }
+  #count.sbs .inner { display:flex; width:100%; }          /* in 3D the countdown is drawn once per eye */
+  #count .eye { flex:1; display:flex; flex-direction:column; align-items:center; gap:26px; }
+  .bar { position:absolute; left:0; right:0; bottom:0; padding:22px 40px 30px; display:flex; align-items:center; gap:16px;
+    background:linear-gradient(transparent, rgba(0,0,0,.85)); opacity:0; transition:opacity .25s; }
+  #player.showui .bar { opacity:1; }
+  .bar .title { font-size:22px; font-weight:600; flex:1; }
+  .prog { position:absolute; left:40px; right:40px; bottom:96px; height:5px; background:#ffffff30; border-radius:3px; opacity:0; transition:opacity .25s; }
+  #player.showui .prog { opacity:1; }
+  .prog i { display:block; height:100%; width:0; background:var(--text); border-radius:3px; }
+  #rec { position:absolute; inset:0; pointer-events:none; display:none; }
+  #rec.on { display:flex; }
+  #rec .eye { flex:1; position:relative; }
+  #rec .tag { position:absolute; left:28px; top:24px; background:rgba(200,20,30,.85); color:#fff; font-weight:700;
+    font-size:20px; padding:7px 14px; border-radius:9px; }
+  #count .rec { color:#ff4a55; font-size:34px; font-weight:800; }
+  #count .lab b { color:var(--text); }
+  #toast { position:absolute; left:50%; top:40px; transform:translateX(-50%); background:rgba(20,22,30,.9); padding:12px 22px;
+    border-radius:12px; font-size:18px; opacity:0; transition:opacity .3s; pointer-events:none; }
+
+  /* ---------- 3D test ---------- */
+  #test { background:#000; }
+  #test .half { position:absolute; top:0; bottom:0; width:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; }
+  #test .half b { font-size:150px; }
+  #test .half span { font-size:26px; color:var(--mute); text-align:center; max-width:80%; }
+  /* IO Creative card: before and after every ride (drawn once per eye for a 3D ride) */
+  #logo { position:absolute; inset:0; background:#000; display:flex; opacity:0; transition:opacity 1.2s ease; pointer-events:none; }
+  #logo.on { opacity:1; }
+  #logo .eye { flex:1; background:url('io_logo.png') center/cover no-repeat; }
+  #logo.sbs .eye { background-size:100% 100%; }     /* the projector stretches each half back to full width */
+  #end { background:#000; display:none; align-items:center; justify-content:center; flex-direction:column; gap:20px; }
+  #end.on { display:flex; }
+  #end img { height:130px; }
+  #end div { font-size:30px; color:var(--mute); }
+</style>
+</head>
+<body>
+
+<section class="screen on" id="menu">
+  <header>
+    <img src="io_logo.png" alt="" onerror="this.style.display='none'">
+    <h1>Projector</h1>
+    <div class="sp"></div>
+    <button class="pill" id="sndBtn" onclick="toggleSound()"></button>
+    <button class="pill" id="modeBtn" onclick="toggleMode()"></button>
+    <button class="pill" onclick="showTest()">3D test</button>
+    <button class="pill" onclick="closeApp()">Close</button>
+  </header>
+  <div class="row" id="rides"></div>
+  <div class="hint"><kbd>◀ ▶</kbd> pick &nbsp; <kbd>Enter</kbd> play &nbsp; <kbd>Esc</kbd> stop ride &nbsp; <kbd>Space</kbd> pause &nbsp; <kbd>3</kbd> 3D / 2D</div>
+</section>
+
+<section class="screen" id="player">
+  <div class="vwrap" id="vwrap"><video id="vid" playsinline preload="auto"></video></div>
+  <div id="count"><div class="inner"></div></div>
+  <div id="logo"></div>
+  <div id="rec"></div>
+  <div class="prog"><i id="progI"></i></div>
+  <div class="bar">
+    <div class="title" id="ptitle"></div>
+    <button class="pill" onclick="togglePause()" id="pauseBtn">Pause</button>
+    <button class="pill" onclick="toggleSound()" id="sndBtn2"></button>
+    <button class="pill" onclick="toggleMode()" id="modeBtn2"></button>
+    <button class="pill" onclick="stopRide()">Stop ride</button>
+  </div>
+  <div id="toast"></div>
+</section>
+
+<section class="screen" id="test" onclick="hideTest()">
+  <div class="half" style="left:0;background:#081a3a"><b>LEFT</b><span>Close your RIGHT eye. You should only see LEFT.</span></div>
+  <div class="half" style="left:50%;background:#3a1208"><b>RIGHT</b><span>Close your LEFT eye. You should only see RIGHT.</span></div>
+</section>
+
+<section class="screen" id="end"><img src="io_logo.png" alt=""><div>Thanks for riding</div></section>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var rides = [], focus = 0, cur = null, cfg = null, playing = false, mode3d = true, statusT = null, vtT = null, uiT = null;
+var vid = $('vid');
+try { mode3d = localStorage.getItem('io_proj_3d') !== '0'; } catch (e) {}
+
+function show(id) { document.querySelectorAll('.screen').forEach(function (s) { s.classList.toggle('on', s.id === id); }); $('end').classList.toggle('on', id === 'end'); }
+function get(u) { return fetch(u, {cache: 'no-store'}).catch(function () {}); }
+function toast(m) { var t = $('toast'); t.textContent = m; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = 0; }, 1800); }
+function isSbs(c) { return c && c.stereo === 'sbs'; }
+
+// ---------------- menu ----------------
+function loadRides() {
+  fetch('/__rides', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (list) {
+    return Promise.all(list.map(function (r) {
+      return fetch('rides/' + r.key + '/config.json', {cache: 'no-store'}).then(function (x) { return x.json(); })
+        .then(function (c) { r.cfg = c; return r; }).catch(function () { return null; });
+    }));
+  }).then(function (list) {
+    rides = list.filter(function (r) { return r && !r.cfg.mode360; });        // 360 films need the headset
+    rides.sort(function (a, b) { return (isSbs(b.cfg) ? 1 : 0) - (isSbs(a.cfg) ? 1 : 0); });
+    var h = '';
+    rides.forEach(function (r, i) {
+      h += '<div class="ride" data-i="' + i + '" onclick="pick(' + i + ')" onmouseenter="setFocus(' + i + ')">' +
+           '<div class="poster" style="background-image:url(\'rides/' + r.key + '/cover.png\'), url(\'rides/' + r.key + '/' + (r.cfg.icon || 'icon.png') + '\')">' +
+           (isSbs(r.cfg) ? '<span class="badge">3D</span>' : '') + '</div>' +
+           '<div class="t">' + r.cfg.title + '</div><div class="s">' + (isSbs(r.cfg) ? '3D + motion' : 'Motion ride') + '</div></div>';
+    });
+    $('rides').innerHTML = h || '<div style="color:var(--mute);font-size:20px">No rides found.</div>';
+    setFocus(0);
+  });
+}
+function setFocus(i) {
+  focus = Math.max(0, Math.min(rides.length - 1, i));
+  document.querySelectorAll('.ride').forEach(function (el, k) { el.classList.toggle('focus', k === focus); });
+  var el = document.querySelector('.ride.focus'); if (el) el.scrollIntoView({inline: 'center', block: 'nearest', behavior: 'smooth'});
+}
+function modeLabel() { return mode3d ? '<b>3D</b> on' : '3D off (2D)'; }
+function paintMode() { $('modeBtn').innerHTML = modeLabel(); $('modeBtn2').innerHTML = modeLabel(); applyView(); }
+function toggleMode() {
+  mode3d = !mode3d; try { localStorage.setItem('io_proj_3d', mode3d ? '1' : '0'); } catch (e) {}
+  paintMode(); if (cur) toast(isSbs(cfg) ? (mode3d ? '3D on: set the projector to 3D Side-by-Side' : '2D: turn the projector 3D mode off') : 'This ride is 2D');
+}
+function applyView() { $('vwrap').classList.toggle('leftonly', !!(cfg && isSbs(cfg) && !mode3d)); }
+
+// ---------------- ride ----------------
+function pick(i) {
+  setFocus(i); cur = rides[focus]; if (!cur) return;
+  cfg = cur.cfg;
+  get('/__select?ride=' + encodeURIComponent(cur.key));
+  $('ptitle').textContent = cfg.title;
+  vid.src = 'rides/' + cur.key + '/' + (cfg.video || 'video.mp4');
+  vid.load(); applyView();
+  show('player');
+  if (REC) { logo(false, true); countdown(3); return; }
+  $('count').style.display = 'none';
+  logo(true, true);                                         // guests see only the IO Creative card
+  var me = cur; setTimeout(function () { if (cur === me && !playing) begin(); }, 4000);
+}
+// ---------------- IO Creative card + sound source ----------------
+var endHold = false;
+function logo(on, instant) {
+  var L = $('logo'), sbs = !!(cfg && isSbs(cfg) && mode3d);
+  L.classList.toggle('sbs', sbs);
+  L.innerHTML = sbs ? '<div class="eye"></div><div class="eye"></div>' : '<div class="eye"></div>';
+  if (instant) { L.style.transition = 'none'; void L.offsetHeight; }
+  L.classList.toggle('on', on);
+  if (instant) { void L.offsetHeight; L.style.transition = ''; }
+}
+var soundName = '';
+function paintSound(s) {
+  if (s && s.sound !== undefined) soundName = s.sound;
+  var lab = !soundName ? 'Sound' : (soundName === 'Headset' ? 'Sound: <b>PC</b>' : 'Sound: <b>' + soundName + '</b>');
+  $('sndBtn').innerHTML = lab; $('sndBtn2').innerHTML = lab;
+}
+function refreshSound() { fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(paintSound).catch(function () {}); }
+function toggleSound() {
+  fetch('/api/sound', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
+    paintSound(s);
+    if (playing) toast(soundName === 'Headset' ? 'Sound now from the PC' : 'Sonos is used from the next ride');
+  }).catch(function () {});
+}
+// ---------------- record mode (Ride & Record, watched on the projector) ----------------
+var REC = /[?&]rec=1/.test(location.search), recAxes = '', recArmed = false, recGo = false, padPrev = false;
+function card(html) {                                       // centred text, once per eye in 3D
+  var c = $('count'), sbs = cfg && isSbs(cfg) && mode3d;
+  c.style.display = 'flex'; c.classList.toggle('sbs', sbs);
+  var face = '<div class="eye">' + html + '</div>';
+  c.querySelector('.inner').innerHTML = sbs ? face + face : face;
+}
+function recBadge(on) {
+  var r = $('rec'); r.classList.toggle('on', on); if (!on) return;
+  var sbs = cfg && isSbs(cfg) && mode3d, e = '<div class="eye"><div class="tag">● REC ' + recAxes + '</div></div>';
+  r.innerHTML = sbs ? e + e : e;
+}
+function recInit() {
+  fetch('/__status?ready=1', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (st) {
+    var key = st.ride; if (!key) { card('<div class="lab">No ride picked in Ride &amp; Record.</div>'); return; }
+    return fetch('rides/' + key + '/config.json', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (c) {
+      cur = {key: key, cfg: c}; cfg = c; $('ptitle').textContent = c.title;
+      vid.src = 'rides/' + key + '/' + (c.video || 'video.mp4'); vid.load(); applyView(); show('player');
+      return fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
+        recAxes = ((s.record && s.record.tiles) || []).filter(function (t) { return t.on; })
+          .map(function (t) { return t.d.toUpperCase(); }).join(' ');
+        recArmed = true; recReady();
+      });
+    });
+  });
+}
+function recReady() {
+  card('<div class="rec">● RECORD A PASS</div><div class="num" style="font-size:90px">' + recAxes + '</div>' +
+       '<div class="lab"><b>' + cfg.title + '</b></div>' +
+       '<div class="lab">Press <b>Enter</b> or any <b>controller button</b> to start</div><div class="lab">Esc to cancel</div>');
+}
+function recStart() { if (!recArmed || recGo) return; recGo = true; countdown(3); }
+function recLeave(text) {
+  playing = false; recArmed = false; clearInterval(vtT); clearInterval(statusT); recBadge(false);
+  vid.pause(); show('player'); card('<div class="num" style="font-size:80px">' + text + '</div><div class="lab">Back to IO Studios...</div>');
+  setTimeout(function () { get('/api/projector.close'); setTimeout(function () { window.close(); }, 300); }, 3000);
+}
+function pollPad() {                                         // controller button = start (hands stay on the sticks)
+  var any = false;
+  try { (navigator.getGamepads ? navigator.getGamepads() : []).forEach(function (g) {
+    if (g) g.buttons.forEach(function (b) { if (b.pressed) any = true; }); }); } catch (e) {}
+  if (any && !padPrev && REC) recStart();
+  padPrev = any; requestAnimationFrame(pollPad);
+}
+
+function countdown(n) {
+  var c = $('count'), sbs = isSbs(cfg) && mode3d;
+  c.style.display = 'flex'; c.classList.toggle('sbs', sbs);
+  var face = '<div class="eye">' + (REC ? '<div class="rec">● REC ' + recAxes + '</div>' : '') +
+             '<div class="num">' + n + '</div><div class="lab">' + cfg.title + '</div>' +
+             (isSbs(cfg) && mode3d ? '<div class="glass">Put on your 3D glasses</div>' : '') + '</div>';
+  c.querySelector('.inner').innerHTML = sbs ? face + face : face;
+  if (n > 0) { setTimeout(function () { if (cur && !playing) countdown(n - 1); }, 1000); return; }
+  c.style.display = 'none'; begin(); if (REC) recBadge(true);
+}
+// SONOS: the ride sound plays on the Wi-Fi speaker, which starts a few seconds late. Like the VR page,
+// the picture WAITS for the speaker, then follows ITS clock (motion follows the picture, so all 3 line up).
+var sonos = {on: false, t: null, at: 0, give: false};
+function sonosNow() { return (sonos.on && sonos.t !== null) ? sonos.t + (performance.now() - sonos.at) / 1000 : null; }
+function sonosRead(st) {
+  sonos.on = !!(st.sonos && st.sonos.on && !st.sonos.failed) && !sonos.give;
+  if (sonos.on) { sonos.t = (st.sonos.t === null || st.sonos.t === undefined) ? null : st.sonos.t; sonos.at = performance.now(); }
+}
+function sonosSync() {
+  if (!playing || vid.paused || vid.ended) return;
+  var t = sonosNow();
+  if (t !== null) {
+    if (!vid.muted) vid.muted = true;
+    var dd = t - vid.currentTime;
+    if (Math.abs(dd) > 0.35) { try { vid.currentTime = t; } catch (e) {} vid.playbackRate = 1; }
+    else vid.playbackRate = Math.max(0.94, Math.min(1.06, 1 + dd * 0.6));
+  } else {
+    if (vid.playbackRate !== 1) vid.playbackRate = 1;
+    if (vid.muted) vid.muted = false;                                  // no speaker clock: sound from the PC
+  }
+}
+function begin() {
+  if (!cur) return;
+  var st0 = cfg.start_at || 0;
+  try { vid.currentTime = st0; } catch (e) {}
+  playing = true;
+  sonos = {on: false, t: null, at: 0, give: false};
+  var started = false;
+  vid.onplaying = function () { if (!started) { started = true; get('/__ride_start'); logo(false); } };
+  vid.onended = finish;
+  clearInterval(statusT); clearInterval(vtT);
+  function go() {
+    if (!playing) return;
+    if (sonos.on) { vid.muted = true; var t = sonosNow(); if (t !== null) try { vid.currentTime = t; } catch (e) {} }
+    vid.play().catch(function () { vid.muted = true; vid.play(); toast('Sound blocked by the browser'); });
+    vtT = setInterval(function () { if (!vid.paused) get('/__vtime?t=' + vid.currentTime.toFixed(3)); sonosSync(); }, 100);
+  }
+  get('/__go').then(function () {                // /__go starts the speaker; only then read its clock
+    var t0 = performance.now();
+    statusT = setInterval(poll, 150);
+    var w = setInterval(function () {
+      if (!playing) { clearInterval(w); return; }
+      var el = performance.now() - t0;
+      if (el < 450) return;                      // first status reply
+      if (sonos.on && sonos.t === null) {
+        if (el < 8000) return;                   // the IO Creative card stays up while the speaker starts
+        sonos.give = true; sonos.on = false;     // speaker not answering: sound from the PC
+      }
+      clearInterval(w); go();
+    }, 100);
+  });
+}
+var lastEstop = null;
+function poll() {
+  fetch('/__status?ready=1&started=1&playing=' + (vid.paused ? 0 : 1) + '&vt=' + vid.currentTime.toFixed(3), {cache: 'no-store'})
+    .then(function (r) { return r.json(); }).then(function (st) {
+      if (lastEstop === null) lastEstop = st.estop;
+      sonosRead(st);
+      if (sonos.on && sonos.t !== null) vid.muted = true;                  // sound is on the Sonos
+      if (playing && (st.estop !== lastEstop || (!st.go && !vid.paused && vid.currentTime > (cfg.start_at || 0) + 1.5))) {
+        lastEstop = st.estop; halt(); toast('Ride stopped');
+      }
+      $('progI').style.width = (100 * vid.currentTime / (vid.duration || 1)) + '%';
+    }).catch(function () {});
+  if (REC) {
+    fetch('/api/state', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (s) {
+      var rs = s.record && s.record.state;
+      if (playing && rs !== 'armed' && rs !== 'live' && vid.currentTime > (cfg.start_at || 0) + 2) recLeave('Pass saved');
+    }).catch(function () {});
+  } else get('/api/state');                // keeps IO Studios running while only this window is open
+}
+function halt() {
+  if (REC) { recLeave('Stopped'); return; }
+  playing = false; clearInterval(vtT); clearInterval(statusT);
+  vid.pause(); vid.removeAttribute('src'); vid.load();
+  endHold = false; logo(false, true);
+  cur = null; cfg = null; show('menu'); paintMode(); refreshSound();
+}
+function stopRide() {
+  if (REC) { get('/api/rec.record'); recLeave(playing ? 'Saved (stopped early)' : 'Cancelled'); return; }
+  get('/__estop'); halt();
+}
+function finish() {
+  if (REC) { get('/__ride_end'); recLeave('Pass saved'); return; }
+  get('/__ride_end'); playing = false; clearInterval(vtT); clearInterval(statusT);
+  logo(true); endHold = true;                     // IO Creative card stays up until the operator presses a key
+}
+function togglePause() {
+  if (!cur || !playing) return;
+  if (vid.paused) { vid.play(); if (sonos.on) toast('The Sonos kept playing: picture jumps back in sync'); $('pauseBtn').textContent = 'Pause'; } else { vid.pause(); $('pauseBtn').textContent = 'Play'; toast('Paused, motion holds'); }
+}
+function showTest() { show('test'); }
+function hideTest() { show('menu'); }
+function closeApp() { get('/api/projector.close'); setTimeout(function () { window.close(); }, 300); }
+
+// ---------------- keys + mouse ----------------
+document.addEventListener('keydown', function (e) {
+  if (endHold) { e.preventDefault(); halt(); return; }       // after a ride: any key = back to the menu
+  var onMenu = $('menu').classList.contains('on');
+  if (REC && !playing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); recStart(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); if (cur || REC) stopRide(); else if ($('test').classList.contains('on')) hideTest(); return; }
+  if (e.key === '3') { toggleMode(); return; }
+  if ($('test').classList.contains('on')) { hideTest(); return; }
+  if (onMenu) {
+    if (e.key === 'ArrowRight') setFocus(focus + 1);
+    else if (e.key === 'ArrowLeft') setFocus(focus - 1);
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(focus); }
+  } else if (e.key === ' ') { e.preventDefault(); togglePause(); }
+});
+document.addEventListener('mousemove', function () {
+  if (!$('player').classList.contains('on')) return;
+  $('player').classList.add('showui'); clearTimeout(uiT);
+  uiT = setTimeout(function () { $('player').classList.remove('showui'); }, 2500);
+});
+setInterval(function () { if (!playing) refreshSound(); }, 3000);   // keeps the engine alive on the menu / end card too
+refreshSound();
+$('player').addEventListener('click', function () { if (endHold) halt(); });
+paintMode();
+if (REC) {
+  recInit(); requestAnimationFrame(pollPad);
+  setInterval(function () {                                    // START pressed in the app
+    if (!recArmed || recGo) return;
+    fetch('/__status?ready=1', {cache: 'no-store'}).then(function (r) { return r.json(); })
+      .then(function (st) { if (st.go) recStart(); }).catch(function () {});
+    get('/api/state');
+  }, 300);
+} else loadRides();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Extras for the scripts in tools/ (motion generator, smoother).
+scipy
+matplotlib
+
+# Optional: Sonos speaker output (sonos_out.py)
+soco
+
+# Optional: tools/make_3d.py (2D -> 3D conversion with a local depth model; needs a GPU)
+# torch
+# transformers
